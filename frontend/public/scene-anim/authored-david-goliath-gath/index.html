@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>엘라 골짜기 (SVG 고품질)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0e1411; overflow: hidden; }   /* #647: 남색 #0c1020 → 숲 그늘 녹흑(그림 밖 위아래 띠) */
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  /* 그림 상자: 가로 화면은 예전처럼 2:1, 세로 화면(폰)은 19:20까지 키운다(390×410). 카메라(main.ts)가 이 상자의 비를 읽어 화면을 맞춘다 */
+  #stage svg { width: min(100vw, 200vh); height: min(100vh, 50vw); display: block; }
+  @media (max-aspect-ratio: 1/1) { #stage svg { height: min(100vh, 105.26vw); } }
+</style>
+  <script type="module" crossorigin src="./assets/index-Cp9WExX3.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+</body>
+</html>
