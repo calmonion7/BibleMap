@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Maximize2, X } from 'lucide-react'
 import INTRO_SCENES from './sketches/introMontage'
 import { stepDuration } from './useTourPlayback'
+import { SCENE_ANIM, sceneAnimSrc } from './sceneAnim'
 
 // 투어 정차지 장면 스케치 — 투어별 모듈(frontend/src/sketches/)을 **투어 단위로 동적 로드**한다.
 // 9모듈을 한 레지스트리로 정적 병합하던 이전 구조는 단일 대청크(425KB)를 만들었고, 밀도 상향 후엔
@@ -195,6 +196,11 @@ export function TourSketchPanel({ eventId, tourId, note }) {
   // 내려받는 양이 430KB에서 투어 청크 하나로 줄어 등장은 오히려 빨라졌다.
   if (!entry) return null
   const dark = entry.mood === 'dark'
+  // 새 SVG 애니(sceneAnim.js)가 있으면 손스케치 대신 그 정적 빌드를 iframe으로 띄운다 — 비율·톤·재생이 격리되고
+  // 없으면 기존 스케치(장면별 폴백). 폰(≤640px)은 애니가 설계된 19:20 상자, 넓은 화면은 2:1. 확대 버튼은 안 둔다.
+  const anim = SCENE_ANIM[eventId]
+  const animAspect = window.matchMedia('(max-width: 640px)').matches ? '19 / 20' : '2 / 1'
+  const zoomable = ready && !anim
   return (
     <div data-sketch-panel style={{
       // 무드 표현 — 종이는 항상 크림(양피지 관용구 유지, 배경 틴트는 부조화로 제거).
@@ -206,14 +212,18 @@ export function TourSketchPanel({ eventId, tourId, note }) {
     }}>
       {/* draw 시작 전에도 동일 비율 자리 확보 — 카드 높이 점프 방지. 완성 후에는 탭하면 확대(task#303 S2 C안 실측) */}
       <div
-        role={ready ? 'button' : undefined} tabIndex={ready ? 0 : undefined}
-        aria-label={ready ? '그림 확대해서 보기' : undefined}
-        onClick={ready ? () => setExpanded(true) : undefined}
-        onKeyDown={ready ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(true) } } : undefined}
-        style={{ position: 'relative', aspectRatio: '120 / 64', width: '100%', cursor: ready ? 'zoom-in' : undefined }}
+        role={zoomable ? 'button' : undefined} tabIndex={zoomable ? 0 : undefined}
+        aria-label={zoomable ? '그림 확대해서 보기' : undefined}
+        onClick={zoomable ? () => setExpanded(true) : undefined}
+        onKeyDown={zoomable ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(true) } } : undefined}
+        style={{ position: 'relative', aspectRatio: anim ? animAspect : '120 / 64', width: '100%', cursor: zoomable ? 'zoom-in' : undefined }}
       >
-        {ready && <SceneSvg Scene={entry.Scene} width="100%" reduce={reduce} letterLast={entry.letterLast} note={note} color={entry.color} />}
-        {ready && (
+        {ready && anim && (
+          <iframe title={entry.desc || '장면 애니메이션'} src={sceneAnimSrc(eventId)} loading="eager"
+            style={{ width: '100%', height: '100%', border: 0, display: 'block', borderRadius: 6, background: '#0e1411' }} />
+        )}
+        {ready && !anim && <SceneSvg Scene={entry.Scene} width="100%" reduce={reduce} letterLast={entry.letterLast} note={note} color={entry.color} />}
+        {zoomable && (
           // 좌하에 둔다 — 우하는 서술형 이름표(배치 레시피의 하단 띠)가 쓰는 자리라 682개 이름표 중
           // 78건이 이 버튼과 겹쳤다. B10(이름표 관통 금지)은 SVG 선분만 재므로 React 오버레이인
           // 이 버튼은 잡지 못한다 — 그래서 겹치지 않는 모서리를 고르는 것이 유일한 방어다(좌하·좌상 충돌 0건).

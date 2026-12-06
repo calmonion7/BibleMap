@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { SCENE_ANIM } from './sceneAnim'
 
 // 투어 자동재생(playback) 시퀀서 훅 (task#223, ADR-0028). 해설 카드 UI는 TourPlayback.jsx.
 // 사건 단위로 진행(좌표 없는 정차지도 건너뛰지 않음 — 카메라 유지·카드만 교체).
@@ -16,6 +17,13 @@ export function stepDuration(note) {
   return 9000 + (note ? Math.min(note.length * 40, 5000) : 0)
 }
 
+// 실제 체류 시간 — stepDuration(손스케치 예산 공식, validate_scene_sketch_detail.py가 이 공식을 파싱하므로 모양을 바꾸지 않는다)에
+// 새 SVG 애니(sceneAnim.js)가 있는 정차지는 애니를 다 보여 주는 하한을 더한다: 패널 대기 450 + 애니 길이 + 마지막 장면 1,500ms.
+export function stayDuration(note, eventId) {
+  const anim = SCENE_ANIM[eventId]
+  return anim ? Math.max(stepDuration(note), anim.ms + 450 + 1500) : stepDuration(note)
+}
+
 export function useTourPlayback(stops) {
   const [idx, setIdx] = useState(null) // 사건 인덱스(journeyStops 기준), null = 재생 모드 아님
   const [playing, setPlaying] = useState(false)
@@ -28,7 +36,7 @@ export function useTourPlayback(stops) {
     const t = setTimeout(() => {
       if (idx >= total - 1) setPlaying(false)
       else setIdx(i => i + 1)
-    }, stepDuration(stops[idx]?.note))
+    }, stayDuration(stops[idx]?.note, stops[idx]?.eventId))
     return () => clearTimeout(t)
   }, [playing, idx, stops, total])
 
