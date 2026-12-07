@@ -186,6 +186,13 @@ export function TourSketchPanel({ eventId, tourId, note }) {
       })
     return () => { alive = false }
   }, [load, tourId])
+  // 정차지를 떠날 때 애니 iframe 문서를 먼저 비운다 — 폰 브라우저가 떼어 낸 iframe의 GPU 자원을 늦게 풀어
+  // 자동재생 애니 7연속 끝에 다음 장면이 검게만 나온 사례(2026-12-07)의 보험. 레이아웃 정리는 DOM 제거 전에 돈다.
+  const animFrameRef = useRef(null)
+  useLayoutEffect(() => () => {
+    const f = animFrameRef.current
+    if (f) f.src = 'about:blank'
+  }, [eventId])
 
   const entry = scenes ? scenes[eventId] : null
   // 모듈이 연결되지 않았거나, 로드가 끝났는데 키가 없으면 미저작 — 아무것도 렌더하지 않는다.
@@ -219,7 +226,7 @@ export function TourSketchPanel({ eventId, tourId, note }) {
         style={{ position: 'relative', aspectRatio: anim ? animAspect : '120 / 64', width: '100%', cursor: zoomable ? 'zoom-in' : undefined }}
       >
         {ready && anim && (
-          <iframe title={entry.desc || '장면 애니메이션'} src={sceneAnimSrc(eventId)} loading="eager"
+          <iframe ref={animFrameRef} title={entry.desc || '장면 애니메이션'} src={sceneAnimSrc(eventId)} loading="eager"
             style={{ width: '100%', height: '100%', border: 0, display: 'block', borderRadius: 6, background: '#0e1411' }} />
         )}
         {ready && !anim && <SceneSvg Scene={entry.Scene} width="100%" reduce={reduce} letterLast={entry.letterLast} note={note} color={entry.color} />}
