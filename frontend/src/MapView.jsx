@@ -63,6 +63,10 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       container: mapContainer.current,
       center: [35.22, 31.78],
       zoom: 5,
+      // 폰 GPU 메모리 절약 — 투어 자동재생 13번째(애니 7연속)에서 장면 iframe이 검게만 나온 사례(2026-12-07, 새로고침하면 정상).
+      // 픽셀 배율 3배 폰의 지도 캔버스를 2배로 묶고(캔버스 메모리 9→4), 지나온 지역 타일을 GPU에 쌓아 두는 수를 묶는다.
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      maxTileCacheSize: 50,
       style: {
         version: 8,
         glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
