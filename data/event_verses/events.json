@@ -92586,7 +92586,7 @@
       {
         "bookId": "rec4GS8yWh2R4mpdB",
         "bookOrder": 9,
-        "rangeLabel": "18:6–11, 19:9–10",
+        "rangeLabel": "18:6–11",
         "verses": [
           {
             "verseID": "09018006",
@@ -92617,7 +92617,18 @@
             "verseID": "09018011",
             "chapter": 18,
             "verse": 11
-          },
+          }
+        ]
+      }
+    ]
+  },
+  "authored-saul-gibeah-spear-2": {
+    "books": [
+      {
+        "bookId": "rec4GS8yWh2R4mpdB",
+        "bookOrder": 9,
+        "rangeLabel": "19:9–10",
+        "verses": [
           {
             "verseID": "09019009",
             "chapter": 19,

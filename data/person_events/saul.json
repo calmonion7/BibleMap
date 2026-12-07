@@ -117,7 +117,7 @@
     "startDate": "-1020",
     "sortKey": -1020,
     "yearLabel": "BC 1020경",
-    "context": "여인들이 '사울은 천천, 다윗은 만만'이라 노래하자 시기에 사로잡힌 사울이, 수금을 타는 다윗에게 창을 두 번 던졌으나 다윗이 피함 (1Sam 18:6–11; 19:9–10).",
+    "context": "여인들이 '사울은 천천, 다윗은 만만'이라 노래하자 시기에 사로잡힌 사울이, 수금을 타는 다윗에게 창을 던졌으나 다윗이 두 번 피함 (1Sam 18:6–11).",
     "authored": true,
     "occursAt": [
       "authored-place-gibeah"
@@ -129,7 +129,30 @@
     "books": [
       {
         "bookId": "rec4GS8yWh2R4mpdB",
-        "rangeLabel": "18:6–11, 19:9–10"
+        "rangeLabel": "18:6–11"
+      }
+    ]
+  },
+  {
+    "id": "authored-saul-gibeah-spear-2",
+    "title": "Saul's spear pins the wall as David escapes",
+    "nameKo": "다윗을 벽에 박으려 한 사울의 창",
+    "startDate": "-1015",
+    "sortKey": -1015.2,
+    "yearLabel": "BC 1015경",
+    "context": "여호와의 부리신 악신이 사울에게 접하자, 단창을 손에 들고 집에 앉은 사울이 수금을 타는 다윗을 벽에 박으려 창을 던졌으나 다윗이 피하고 창은 벽에 박힘. 다윗은 그 밤에 도피함 (1Sam 19:9–10).",
+    "authored": true,
+    "occursAt": [
+      "authored-place-gibeah"
+    ],
+    "participants": [
+      "recjMT68aIzFLh6cQ",
+      "rec1ZMFtfbEvoGC73"
+    ],
+    "books": [
+      {
+        "bookId": "rec4GS8yWh2R4mpdB",
+        "rangeLabel": "19:9–10"
       }
     ]
   },
@@ -159,9 +182,9 @@
     "id": "authored-saul-endor-medium",
     "title": "Saul and the medium of Endor",
     "nameKo": "엔돌의 신접한 여인",
-    "startDate": "-1011",
-    "sortKey": -1010.9,
-    "yearLabel": "BC 1011경",
+    "startDate": "-1010",
+    "sortKey": -1010.1,
+    "yearLabel": "BC 1010경",
     "context": "블레셋 앞에 두려워 떨던 사울이, 스스로 끊었던 신접한 자를 엔돌에서 찾아 사무엘의 혼을 불러내니 자신과 아들들의 죽음을 예고받음 (1Sam 28:7–20).",
     "authored": true,
     "occursAt": [

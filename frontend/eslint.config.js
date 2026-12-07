@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'public/scene-anim']),   // 새 SVG 장면 애니의 정적 빌드 산출물(minify된 번들) — 린트 대상 아님
   {
     files: ['**/*.{js,jsx}'],
     extends: [
