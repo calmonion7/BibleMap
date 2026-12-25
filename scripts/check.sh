@@ -29,12 +29,12 @@ skip() {  # skip <라벨> <사유> — 엄격 모드에서는 스킵이 실패�
   fi
 }
 
-echo "=== check: 파일 기반 데이터 검증 (22종 + 정합 대조군) ==="
+echo "=== check: 파일 기반 데이터 검증 (23종 + 정합 대조군) ==="
 for s in covenants messianic_prophecies parables_miracles topical_verses pm_map_coverage \
          scene_coverage chapter_sections chapter_summaries quotations person_context \
          god_reliance traits era_bands_consistency approx_book_verses intro_menu_parity \
          curated_persons intro_gutter intro_entry_route event_verses sortkey_startdate \
-         api_cache_headers scene_sketch_detail; do
+         api_cache_headers scene_sketch_detail verse_search_bounds; do
   run "validate_$s" python3 -m "backend.scripts.validate_$s"
 done
 # 정합 검사 자신의 대조군(task#277·278) — 고의 드리프트 주입에 FAIL하는지 인메모리로 순회 확인.
@@ -70,6 +70,9 @@ run "validate_era_bands_consistency --selftest" python3 -m backend.scripts.valid
 # 프론트 캐시버스터(api.js의 ?v=BUILD_ID)는 빌드타임 리터럴이라 그 경로를 원리적으로 못 덮는다.
 # 불변식은 "지금 6곳"이 아니라 경계(max-age ≤ 300)다 — 새 라우트가 같은 결함을 다시 열지 못하게(ADR 260821-000937).
 run "validate_api_cache_headers --selftest" python3 -m backend.scripts.validate_api_cache_headers --selftest
+# 절 본문 검색 캐시 크기(task#732 — 보안 감사 run-1 #4) — 캐시가 매칭 전체를 들면 서로 다른 한 글자 질의
+# 수십 번으로 api가 메모리 상한을 넘는다. 불변식은 "항목 수 ≤ limit · 길이 2~50"이다(ADR 260821-000937).
+run "validate_verse_search_bounds --selftest" python3 -m backend.scripts.validate_verse_search_bounds --selftest
 # 장면 스케치 저작 규약 B1~B6(task#286) — 밀도가 중앙 10선에 그쳐 "그려지는" 연출이 한 박에
 # 끝나던 결함. 경계를 이 게이트가 강제한다(규약 정본은 frontend/src/sketches/lib.jsx의 주석).
 # 검증기는 --dur-draw(index.css)·패널 대기(tourSketches.jsx)·stepDuration 공식(useTourPlayback.js)을
