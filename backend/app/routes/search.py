@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Query
 from ..db import get_driver
-from ..verse_search import search_verses
+from ..verse_search import MAX_VERSE_QUERY, MIN_VERSE_QUERY, search_verses
 
 router = APIRouter()
 
 SEARCH_LIMIT = 20
-# 절 본문 검색은 31k절 전수 스캔이라 1자 질의는 사실상 전체 매칭이 된다 — 2자 미만은 절 검색을 건너뛴다.
-MIN_VERSE_QUERY = 2
+# 절 본문 검색은 31k절 전수 스캔이라 1자 질의는 사실상 전체 매칭이 된다 — 2자 미만은 절 검색을 건너뛴다
+# (하한·상한은 verse_search가 정본).
 
 @router.get("/search")
 def search(q: str = Query("")):
@@ -51,7 +51,7 @@ def search(q: str = Query("")):
             })
 
     verses = []
-    if len(q) >= MIN_VERSE_QUERY:
-        _, matched = search_verses(q, match_en=True)
-        verses = list(matched[:SEARCH_LIMIT])
+    if MIN_VERSE_QUERY <= len(q) <= MAX_VERSE_QUERY:
+        _, matched = search_verses(q, match_en=True, limit=SEARCH_LIMIT)
+        verses = list(matched)
     return {"nodes": items, "verses": verses}

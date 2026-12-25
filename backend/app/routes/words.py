@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
 
 from .. import overlays
-from ..verse_search import search_verses
+from ..verse_search import MAX_VERSE_QUERY, MIN_VERSE_QUERY, search_verses
 
 router = APIRouter()
 
@@ -21,10 +21,10 @@ def get_words(book_id: str):
 def get_word_verses(book_id: str, w: str = Query("")):
     """해당 책(또는 전체)에서 textKo에 w를 포함하는 구절 목록. substring 매칭이라 활용형 포함."""
     w = w.strip()
-    if not w:
+    if not (MIN_VERSE_QUERY <= len(w) <= MAX_VERSE_QUERY):   # 화면의 단어는 2~6자 — 밖이면 빈 결과
         return {"word": w, "total": 0, "verses": []}
     if book_id not in overlays.word_distribution():
         raise HTTPException(status_code=404, detail="unknown book")
-    total, items = search_verses(w, book_id)
-    verses = [{"ref": it["ref"], "textKo": it["textKo"], "textEn": it["textEn"]} for it in items[:VERSE_LIMIT]]
+    total, items = search_verses(w, book_id, limit=VERSE_LIMIT)
+    verses = [{"ref": it["ref"], "textKo": it["textKo"], "textEn": it["textEn"]} for it in items]
     return {"word": w, "total": total, "verses": verses}
