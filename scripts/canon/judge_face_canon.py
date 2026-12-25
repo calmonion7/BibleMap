@@ -9,6 +9,7 @@ import argparse, glob, json, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "batch"))
 import judge_vlm
+import claude_p  # 공용 래퍼 연결(사용량 기록)
 
 TOP = 3
 RUBRIC = ("기대 정본({cid}): {vocab}. 보조 인상: {look}.\n"
@@ -28,11 +29,12 @@ VS = ("너는 성경 삽화 판정자다. Read 도구로 이미지들을 직접 
 
 
 def ask(prompt, imgs):
-    cmd = ["claude", "-p", prompt, "--output-format", "text", "--allowedTools", "Read"]
+    cmd = [claude_p.claude_bin(), "-p", prompt, "--output-format", "text", "--allowedTools", "Read"]
     for d in sorted({os.path.dirname(os.path.abspath(i)) for i in imgs}):
         cmd += ["--add-dir", d]
     for _ in range(2):
-        out = subprocess.run(cmd, capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300).stdout
+        out = subprocess.run(cmd, capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300,
+                             env=claude_p.claude_env("biblemap/judge-face-canon")).stdout
         d = judge_vlm._json(out)
         if d:
             return d

@@ -9,6 +9,8 @@ import argparse, json, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 CANON = os.path.dirname(HERE)
 ROOT = os.path.abspath(os.path.join(CANON, "..", ".."))
+sys.path.insert(0, CANON)
+import claude_p  # noqa: E402  공용 래퍼 연결(사용량 기록)
 CAL = os.path.join(HERE, "calibration.json")
 
 
@@ -84,10 +86,11 @@ MEANING_PASS = 0.7
 
 
 def _claude(prompt, img=None):
-    cmd = ["claude", "-p", prompt, "--output-format", "text"]
+    cmd = [claude_p.claude_bin(), "-p", prompt, "--output-format", "text"]
     if img:
         cmd += ["--allowedTools", "Read", "--add-dir", os.path.dirname(img)]
-    return subprocess.run(cmd, capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300).stdout
+    return subprocess.run(cmd, capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300,
+                          env=claude_p.claude_env("biblemap/judge-vlm")).stdout
 
 
 def _json(txt):

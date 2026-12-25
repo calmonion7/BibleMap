@@ -12,9 +12,13 @@
 import json
 import os
 import subprocess
+import sys
 import time
 
-CLAUDE = os.environ.get("SCENE_TOOL_CLAUDE", "claude")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import claude_p  # noqa: E402  공용 래퍼 연결(사용량 기록)
+
+CLAUDE = os.environ.get("SCENE_TOOL_CLAUDE") or claude_p.claude_bin()   # 도구 전용 SCENE_TOOL_CLAUDE 가 있으면 그것이 이긴다
 FAKE_AI = os.environ.get("SCENE_TOOL_FAKE_AI") == "1"
 # 가짜 AI가 즉시 답하면 「도는 도중에 사람이 화면을 옮긴다」를 스모크가 재현하지 못한다.
 FAKE_AI_DELAY = float(os.environ.get("SCENE_TOOL_FAKE_AI_DELAY", "0"))
@@ -116,7 +120,8 @@ def compose(spec, stage, ask, casts, frags, timeout=180):
                 "neg": ["people", "modern"], "why": "가짜 AI — 스모크 전용",
                 "gloss": {"a test field": "시험용 들", "modern": "현대풍"}}
     text = briefing(spec, stage, ask, casts, frags)
-    r = subprocess.run([CLAUDE, "-p", text], capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run([CLAUDE, "-p", text], capture_output=True, text=True, timeout=timeout,
+                       env=claude_p.claude_env("biblemap/scene-tool-compose"))
     if r.returncode != 0:
         raise RuntimeError(f"claude 호출이 실패했다({r.returncode}): {(r.stderr or r.stdout)[-400:]}")
     out = _parse(r.stdout)
@@ -149,7 +154,8 @@ def translate(terms, timeout=180):
         time.sleep(FAKE_AI_DELAY)
         return {t: f"[가짜]{t}" for t in terms}
     r = subprocess.run([CLAUDE, "-p", TRANSLATE + "\n".join(f"- {t}" for t in terms)],
-                       capture_output=True, text=True, timeout=timeout)
+                       capture_output=True, text=True, timeout=timeout,
+                       env=claude_p.claude_env("biblemap/scene-tool-compose"))
     if r.returncode != 0:
         raise RuntimeError(f"claude 호출이 실패했다({r.returncode}): {(r.stderr or r.stdout)[-400:]}")
     start = r.stdout.rfind("{")

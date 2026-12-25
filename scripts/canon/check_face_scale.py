@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 import params
+import claude_p  # 공용 래퍼 연결(사용량 기록)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -44,9 +45,10 @@ def detect_head(path):
     key = hashlib.md5(open(path, "rb").read()).hexdigest()
     c = _cache()
     if key not in c:
-        out = subprocess.run(["claude", "-p", PROMPT.format(img=path), "--output-format", "text",
+        out = subprocess.run([claude_p.claude_bin(), "-p", PROMPT.format(img=path), "--output-format", "text",
                               "--allowedTools", "Read", "--add-dir", os.path.dirname(path)],
-                             capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300).stdout
+                             capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300,
+                             env=claude_p.claude_env("biblemap/check-face-scale")).stdout
         m = re.search(r"\{.*\}", out, re.S)
         try:
             box = json.loads(m.group(0))["box"] if m else None
