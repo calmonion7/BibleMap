@@ -17,6 +17,7 @@ import judge_items as J
 
 HERE = J.HERE
 sys.path.insert(0, HERE)
+import claude_p  # 공용 래퍼 연결(사용량 기록)
 import check_scenes as CS
 import derive_scene as D
 import params
@@ -260,9 +261,9 @@ def build_mutants():
 
 def call(text, model):
     d = tempfile.mkdtemp(prefix="judge-spec-")
-    cmd = ["claude", "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
+    cmd = [claude_p.claude_bin(), "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
            "--strict-mcp-config", "--disable-slash-commands", "--allowedTools", ""]
-    r = subprocess.run(cmd, input=text, capture_output=True, text=True, cwd=d, timeout=900)
+    r = subprocess.run(cmd, input=text, capture_output=True, text=True, cwd=d, timeout=900, env=claude_p.claude_env("biblemap/judge-spec"))
     try:
         return json.loads(r.stdout)
     except json.JSONDecodeError:

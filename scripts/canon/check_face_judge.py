@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageEnhance, ImageOps
 
 import params
+import claude_p  # 공용 래퍼 연결(사용량 기록)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROMPT = ("Read 도구로 이미지 두 장 {a} 와 {b} 를 보라. 성경 삽화 속 얼굴이다. 두 그림이 같은 한 사람(같은 얼굴 구조: 눈·코·입 비율, "
@@ -23,9 +24,10 @@ PROMPT = ("Read 도구로 이미지 두 장 {a} 와 {b} 를 보라. 성경 삽�
 def same_person(path_a, path_b):
     a, b = os.path.abspath(path_a), os.path.abspath(path_b)
     for _ in range(2):
-        out = subprocess.run(["claude", "-p", PROMPT.format(a=a, b=b), "--output-format", "text", "--allowedTools", "Read",
+        out = subprocess.run([claude_p.claude_bin(), "-p", PROMPT.format(a=a, b=b), "--output-format", "text", "--allowedTools", "Read",
                               "--add-dir", os.path.dirname(a), "--add-dir", os.path.dirname(b)],
-                             capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300).stdout
+                             capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=300,
+                             env=claude_p.claude_env("biblemap/check-face-judge")).stdout
         m = re.search(r"\{.*\}", out, re.S)
         try:
             d = json.loads(m.group(0))

@@ -16,6 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+import claude_p  # noqa: E402  공용 래퍼 연결(사용량 기록)
 PAGES = os.path.expanduser("~/.local/biblemap-imggen/pages")
 WORK = os.path.expanduser("~/.local/biblemap-imggen/judge-items")
 METRICS = os.path.join(HERE, "samples", "judge-items", "metrics.json")
@@ -215,9 +217,9 @@ def gating(qs):
 
 
 def call(text, d, model):
-    cmd = ["claude", "-p", text, "--model", model, "--output-format", "json", "--allowedTools", "Read", "--add-dir", d,
+    cmd = [claude_p.claude_bin(), "-p", text, "--model", model, "--output-format", "json", "--allowedTools", "Read", "--add-dir", d,
            "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"]
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=d, timeout=600)
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=d, timeout=600, env=claude_p.claude_env("biblemap/judge-items"))
     try:
         return json.loads(r.stdout)
     except json.JSONDecodeError:
