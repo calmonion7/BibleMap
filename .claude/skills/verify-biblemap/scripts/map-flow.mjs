@@ -96,6 +96,9 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   await snap("8-parables");
   await tapOverlap(page, ok, "컴퓨터");
   await snap("8-parables-overlap");
+  await page.locator(".maplibregl-popup", { hasText: /✨ 기적|📜 비유/ }).locator("[data-open-place]").click();
+  await page.locator('[data-place-view="authored-place-capernaum"]').waitFor();
+  ok("비유·기적 안내 창의 「이 장소 보기」를 누르면 그 장소가 열린다", true);
 
   page = await open("#/person/paul", { phone: true });
   await page.getByText("바울의 여정", { exact: true }).waitFor();

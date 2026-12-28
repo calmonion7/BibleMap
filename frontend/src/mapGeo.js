@@ -215,6 +215,7 @@ export function buildParablesMiraclesGeoJSON(items) {
           type: it.type,
           name: it.name,
           placeName: it.placeName || '',
+          placeId: it.placeId ?? null, // 팝업의 "이 장소 보기"용 — 장소가 등록된 항목만
           note: it.note || '',
           verseText: (it.verses || []).map((v) => v.textKo).filter(Boolean).join(' '),
         },

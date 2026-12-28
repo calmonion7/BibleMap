@@ -7,15 +7,18 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
-function placePopupHTML(label, isPrimary, placeId) {
-  const typeLabel = isPrimary ? '📍 선택된 장소' : '📍 관련 장소'
-  // 장소 페이지 진입(task#270) — id 없는 피처는 링크를 달지 않는다.
-  const link = placeId
+// 장소 페이지 진입(task#270) — id 없는 피처는 링크를 달지 않는다. 장소·비유·기적 팝업이 함께 쓴다.
+function placeLinkHTML(placeId) {
+  return placeId
     ? `<button data-open-place="${escapeHtml(placeId)}" style="
         margin-top:8px;padding:5px 10px;border:1px solid #c9a227;border-radius:6px;
         background:#fff;color:#8a6d1f;font-size:11px;cursor:pointer;font-family:inherit;
       ">이 장소 보기 →</button>`
     : ''
+}
+
+function placePopupHTML(label, isPrimary, placeId) {
+  const typeLabel = isPrimary ? '📍 선택된 장소' : '📍 관련 장소'
   return `
     <div style="
       font-family: system-ui, -apple-system, sans-serif;
@@ -32,13 +35,13 @@ function placePopupHTML(label, isPrimary, placeId) {
         color: #7c8db0;
         letter-spacing: 0.3px;
       ">${typeLabel}</div>
-      ${link}
+      ${placeLinkHTML(placeId)}
     </div>
   `
 }
 
 // 비유·기적 팝업(task#249) — placePopupHTML과 동형. type별 뱃지색은 PM_TYPE_COLOR(theme.js) 공유.
-function parableMiraclePopupHTML({ type, name, placeName, note, verseText }) {
+function parableMiraclePopupHTML({ type, name, placeName, placeId, note, verseText }) {
   const typeLabel = type === 'miracle' ? '✨ 기적' : '📜 비유'
   const color = PM_TYPE_COLOR[type] || PM_TYPE_COLOR.parable
   const quote = verseText && verseText.length > 140 ? verseText.slice(0, 140) + '…' : verseText
@@ -47,6 +50,7 @@ function parableMiraclePopupHTML({ type, name, placeName, note, verseText }) {
       <div style="font-size: 11px; font-weight: 700; color: ${color}; margin-bottom: 3px;">${typeLabel}</div>
       <div style="font-size: 14px; font-weight: 700; color: #1a1a2e; margin-bottom: 4px;">${escapeHtml(name)}</div>
       ${placeName ? `<div style="font-size: 11px; color: #7c8db0; margin-bottom: 6px;">📍 ${escapeHtml(placeName)}</div>` : ''}
+      ${placeId ? `<div style="margin-bottom: 8px;">${placeLinkHTML(placeId)}</div>` : ''}
       ${note ? `<div style="font-size: 12px; color: #333; line-height: 1.5; margin-bottom: 6px;">${escapeHtml(note)}</div>` : ''}
       ${quote ? `<div style="font-size: 11.5px; color: #555; line-height: 1.5; font-style: italic; border-left: 2px solid ${color}; padding-left: 6px;">${escapeHtml(quote)}</div>` : ''}
     </div>
@@ -60,21 +64,28 @@ function wirePlaceLink(popup, onOpenPlace) {
   if (el) el.addEventListener('click', () => onOpenPlace(el.getAttribute('data-open-place')))
 }
 
-export function registerEventHandlers(map, { collapseRing, collapseSpider, expandPlace, spiderifyPlaces, onSelectNode, popupRef, expandedPlaceRef, onJourneyStopClick, pmPopupRef, onOpenPlace }) {
+export function registerEventHandlers(map, { collapseRing, collapseSpider, expandPlace, spiderifyPlaces, onSelectNode, popupRef, expandedPlaceRef, onJourneyStopClick, onOpenPlace }) {
+  // 비유·기적은 맨 위에 그려진다 — 겹친 곳을 누르면 그 팝업만 열리고 아래 표시는 반응하지 않는다.
+  const hitsPm = (e) => map.queryRenderedFeatures(e.point, { layers: ['pm-circle'] }).length > 0
+
   map.on('click', 'pm-circle', (e) => {
+    collapseRing()
+    collapseSpider()
     const coords = e.features[0].geometry.coordinates.slice()
-    if (pmPopupRef.current) pmPopupRef.current.remove()
+    if (popupRef.current) popupRef.current.remove()
     const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, maxWidth: '240px', offset: 12 })
       .setLngLat(coords)
       .setHTML(parableMiraclePopupHTML(e.features[0].properties))
       .addTo(map)
-    pmPopupRef.current = popup
+    popupRef.current = popup
+    wirePlaceLink(popup, onOpenPlace)
   })
 
   map.on('mouseenter', 'pm-circle', () => { map.getCanvas().style.cursor = 'pointer' })
   map.on('mouseleave', 'pm-circle', () => { map.getCanvas().style.cursor = '' })
 
   map.on('click', 'places-circle', (e) => {
+    if (hitsPm(e)) return
     const overlapping = map.queryRenderedFeatures(e.point, { layers: ['places-circle'] })
     if (overlapping.length > 1) {
       spiderifyPlaces(overlapping, e.lngLat)
@@ -115,6 +126,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
   })
 
   map.on('click', 'place-spider-circle', (e) => {
+    if (hitsPm(e)) return
     const { id, label, isPrimary, originalLng, originalLat } = e.features[0].properties
     collapseSpider()
     expandPlace(id, originalLng, originalLat)
@@ -141,6 +153,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
   })
 
   map.on('click', 'places-cluster', async (e) => {
+    if (hitsPm(e)) return
     const [feature] = e.features
     const zoom = await map.getSource('places-source').getClusterExpansionZoom(feature.properties.cluster_id)
     if (zoom != null) map.easeTo({ center: feature.geometry.coordinates, zoom, duration: 400 })
@@ -154,6 +167,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
   })
 
   map.on('click', 'event-ring-circle', (e) => {
+    if (hitsPm(e)) return
     const { id } = e.features[0].properties
     if (id) onSelectNode(id)
   })
@@ -166,6 +180,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
   })
 
   map.on('click', 'journey-stop-circle', (e) => {
+    if (hitsPm(e)) return
     const { idx, placeId } = e.features[0].properties
     if (onJourneyStopClick && idx != null) onJourneyStopClick(idx) // idx는 장소 그룹 인덱스(activeStopIdx와 동일)
     if (placeId) onSelectNode(placeId) // 다른 장소 핀과 동일하게 상세 시트도 연다
@@ -182,13 +197,11 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
     const placeFeatures = map.queryRenderedFeatures(e.point, { layers: ['places-circle'] })
     const eventFeatures = map.queryRenderedFeatures(e.point, { layers: ['event-ring-circle'] })
     const spiderFeatures = map.queryRenderedFeatures(e.point, { layers: ['place-spider-circle'] })
-    const pmFeatures = map.queryRenderedFeatures(e.point, { layers: ['pm-circle'] })
-    if (!placeFeatures.length && !eventFeatures.length && !spiderFeatures.length) {
+    if (!placeFeatures.length && !eventFeatures.length && !spiderFeatures.length && !hitsPm(e)) {
       collapseRing()
       collapseSpider()
       if (popupRef.current) { popupRef.current.remove(); popupRef.current = null }
     }
-    if (!pmFeatures.length && pmPopupRef?.current) { pmPopupRef.current.remove(); pmPopupRef.current = null }
   })
 }
 

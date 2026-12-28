@@ -251,6 +251,14 @@ describe('buildParablesMiraclesGeoJSON', () => {
     const fc = buildParablesMiraclesGeoJSON([{ id: 'a', type: 'parable', name: 'n', lng: 1, lat: 1 }])
     expect(fc.features[0].properties).toMatchObject({ placeName: '', note: '', verseText: '' })
   })
+
+  it('placeId를 싣고, 장소가 등록되지 않은 항목은 null (팝업의 "이 장소 보기" 유무)', () => {
+    const fc = buildParablesMiraclesGeoJSON([
+      { id: 'a', type: 'miracle', name: 'n', lng: 1, lat: 1, placeId: 'authored-place-capernaum' },
+      { id: 'b', type: 'miracle', name: 'n', lng: 1, lat: 1 },
+    ])
+    expect(fc.features.map((f) => f.properties.placeId)).toEqual(['authored-place-capernaum', null])
+  })
 })
 
 describe('buildSpiderGeoJSON', () => {
