@@ -1,4 +1,6 @@
 import maplibregl from 'maplibre-gl'
+import { MOBILE_BREAKPOINT, JOURNEY_SHEET_VH } from './constants'
+import { popupPan } from './mapGeo'
 import { PM_TYPE_COLOR } from './theme'
 
 export const EMPTY_GEOJSON = { type: 'FeatureCollection', features: [] }
@@ -51,10 +53,36 @@ function parableMiraclePopupHTML({ type, name, placeName, placeId, note, verseTe
       <div style="font-size: 14px; font-weight: 700; color: #1a1a2e; margin-bottom: 4px;">${escapeHtml(name)}</div>
       ${placeName ? `<div style="font-size: 11px; color: #7c8db0; margin-bottom: 6px;">📍 ${escapeHtml(placeName)}</div>` : ''}
       ${placeId ? `<div style="margin-bottom: 8px;">${placeLinkHTML(placeId)}</div>` : ''}
-      ${note ? `<div style="font-size: 12px; color: #333; line-height: 1.5; margin-bottom: 6px;">${escapeHtml(note)}</div>` : ''}
-      ${quote ? `<div style="font-size: 11.5px; color: #555; line-height: 1.5; font-style: italic; border-left: 2px solid ${color}; padding-left: 6px;">${escapeHtml(quote)}</div>` : ''}
+      <div data-pm-body style="overflow-y: auto;">
+        ${note ? `<div style="font-size: 12px; color: #333; line-height: 1.5; margin-bottom: 6px;">${escapeHtml(note)}</div>` : ''}
+        ${quote ? `<div style="font-size: 11.5px; color: #555; line-height: 1.5; font-style: italic; border-left: 2px solid ${color}; padding-left: 6px;">${escapeHtml(quote)}</div>` : ''}
+      </div>
     </div>
   `
+}
+
+const PM_POPUP_OFFSET = 12 // px — 비유·기적 표시와 팝업 사이 틈
+
+// 모바일: 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 지도 하단을 덮으므로 팝업을 시트 위 가시영역 안에 맞춘다.
+// 팝업이 그보다 길면 설명·구절만 줄여 안에서 밀게 하고(이름·닫기는 늘 보이게), 그다음 지도를 옮긴다.
+function fitPopupAboveSheet(map, popup) {
+  const EDGE = 8 // px — 가시영역 끝과의 여백
+  const MIN_BODY = 40 // px — 가로로 눕힌 폰처럼 자리가 모자라도 글 두 줄은 남긴다
+  const { clientWidth, clientHeight } = map.getContainer()
+  const area = {
+    left: EDGE, top: EDGE, right: clientWidth - EDGE,
+    bottom: clientHeight - Math.round(window.innerHeight * JOURNEY_SHEET_VH / 100) - EDGE,
+  }
+  const el = popup.getElement()
+  const body = el.querySelector('[data-pm-body]')
+  const over = el.offsetHeight + PM_POPUP_OFFSET - (area.bottom - area.top)
+  if (over > 0) body.style.maxHeight = `${Math.max(MIN_BODY, body.offsetHeight - over)}px`
+  const size = { width: el.offsetWidth, height: el.offsetHeight + PM_POPUP_OFFSET }
+  const [x, y] = popupPan(map.project(popup.getLngLat()), size, area)
+  if (!x && !y) return
+  // prefers-reduced-motion: 즉시 점프(ADR-0024 — MapView 정차지 이동과 동일)
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  map.panBy([x, y], { duration: reduceMotion ? 0 : 400 })
 }
 
 // 팝업 안 "이 장소 보기" 버튼 배선 — 팝업은 HTML 문자열이라 렌더 뒤 요소에 직접 리스너를 건다.
@@ -66,19 +94,24 @@ function wirePlaceLink(popup, onOpenPlace) {
 
 export function registerEventHandlers(map, { collapseRing, collapseSpider, expandPlace, spiderifyPlaces, onSelectNode, popupRef, expandedPlaceRef, onJourneyStopClick, onOpenPlace }) {
   // 비유·기적은 맨 위에 그려진다 — 겹친 곳을 누르면 그 팝업만 열리고 아래 표시는 반응하지 않는다.
-  const hitsPm = (e) => map.queryRenderedFeatures(e.point, { layers: ['pm-circle'] }).length > 0
+  // 한 클릭의 처리들은 이벤트 객체를 함께 쓴다. 여기서 지도가 바로 옮겨질 수 있어(reduced-motion)
+  // 뒤의 처리가 누른 점을 다시 조회하면 못 찾는다 — 그래서 맨 먼저 등록하고 이벤트에 표시한다.
+  const hitsPm = (e) => e.defaultPrevented
 
   map.on('click', 'pm-circle', (e) => {
+    e.preventDefault()
     collapseRing()
     collapseSpider()
     const coords = e.features[0].geometry.coordinates.slice()
     if (popupRef.current) popupRef.current.remove()
-    const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, maxWidth: '240px', offset: 12 })
+    const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
+    const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, maxWidth: '240px', offset: PM_POPUP_OFFSET, ...(isMobile ? { anchor: 'bottom' } : {}) })
       .setLngLat(coords)
       .setHTML(parableMiraclePopupHTML(e.features[0].properties))
       .addTo(map)
     popupRef.current = popup
     wirePlaceLink(popup, onOpenPlace)
+    if (isMobile) fitPopupAboveSheet(map, popup)
   })
 
   map.on('mouseenter', 'pm-circle', () => { map.getCanvas().style.cursor = 'pointer' })

@@ -350,7 +350,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       {/* 비유·기적 색인 토글(task#249) — 신약 era 컨텍스트에서만 노출(task#256). 켜면 종류 필터 칩 노출. */}
       {pmEnabled && pmItems.length > 0 && (
         // 우측 상단은 selectedNode 시트(SidePanel, zIndex:10)가 데스크톱에서 덮으므로 좌측 상단에 배치.
-        <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 6, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+        <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 4, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
           <button className="pressable" onClick={() => setPmVisible(v => !v)} style={{
             display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 999,
             background: pmVisible ? PM_TYPE_COLOR.parable : 'var(--bg-1)', color: pmVisible ? '#fff' : 'var(--ink)',

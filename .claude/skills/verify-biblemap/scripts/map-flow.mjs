@@ -105,16 +105,33 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   ok("폰에서 여정 목록이 지도 아래에 나온다", (await page.locator("canvas.maplibregl-canvas").isVisible()) && (await page.locator("[data-open-place]").count()) > 5);
   await snap("9-phone");
 
-  // 작은 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않는다
-  page = await open("#/person/jesus", { phone: true });
-  await page.setViewportSize({ width: 360, height: 640 });
-  const title = page.getByText("예수의 여정", { exact: true });
-  await title.waitFor();
-  await page.getByRole("button", { name: "비유·기적" }).click();
-  await page.getByText(/위치 없는 비유 \d+건/).waitFor();
-  const popups = await tapOverlap(page, ok, "폰", { phone: true });
-  const map = await page.locator("canvas.maplibregl-canvas").boundingBox(), list = await title.locator("xpath=../../../..").boundingBox();
-  ok("폰: 안내 창이 여정 목록 위쪽의 지도 안에 다 들어온다", popups.length > 0 && popups.every((p) => p.bottom <= list.y && p.top >= map.y && p.left >= map.x && p.right <= map.x + map.width),
-    `지도 위 끝 ${map.y} · 목록 위 끝 ${list.y} · 창 ${popups.map((p) => `위 ${p.top} 아래 ${p.bottom} 왼쪽 ${p.left} 오른쪽 ${p.right}`).join(" / ")}`);
-  await snap("10-phone-overlap");
+  // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
+  // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
+  await Promise.all([[360, 640], [390, 844], [360, 640, "모션 줄임"]].map(async ([width, height, reduced]) => {
+    const where = `폰 ${width}×${height}${reduced ? ` ${reduced}` : ""}`, shot = `10-phone-overlap-${width}${reduced ? "-reduced" : ""}`;
+    const page = await open("#/person/jesus", { phone: true });
+    await page.setViewportSize({ width, height });
+    if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+    const title = page.getByText("예수의 여정", { exact: true });
+    await title.waitFor();
+    await page.getByRole("button", { name: "비유·기적" }).click();
+    await page.getByText(/위치 없는 비유 \d+건/).waitFor();
+    const popups = await tapOverlap(page, ok, where, { phone: true });
+    const map = await page.locator("canvas.maplibregl-canvas").boundingBox(), list = await title.locator("xpath=../../../..").boundingBox();
+    ok(`${where}: 안내 창이 여정 목록 위쪽의 지도 안에 다 들어온다`, popups.length > 0 && popups.every((p) => p.bottom <= list.y && p.top >= map.y && p.left >= map.x && p.right <= map.x + map.width),
+      `지도 위 끝 ${map.y} · 목록 위 끝 ${list.y} · 창 ${popups.map((p) => `위 ${p.top} 아래 ${p.bottom} 왼쪽 ${p.left} 오른쪽 ${p.right}`).join(" / ")}`);
+    await snap(shot, page);
+    // 글을 끝까지 민 뒤에도 이름·단추·닫기가 그 자리에 있고 다른 것에 가리지 않는다
+    const shown = await page.locator(".maplibregl-popup").first().evaluate((popup) => {
+      const body = popup.querySelector("[data-pm-body]"), content = popup.querySelector(".maplibregl-popup-content"), close = popup.querySelector(".maplibregl-popup-close-button"), box = content.getBoundingClientRect();
+      if (!body) return { hidden: ["밀리는 글"], left: null };
+      body.scrollTop = body.scrollHeight;
+      const seen = (el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.top >= box.top && r.bottom <= box.bottom && (el === at || el.contains(at)); };
+      const parts = [...body.parentElement.children].filter((el) => el !== body).concat(close, body);
+      const blended = getComputedStyle(close).color === getComputedStyle(content).backgroundColor ? ["닫기(바탕과 같은 색)"] : [];
+      return { hidden: parts.filter((el) => !seen(el)).map((el) => el.innerText || el.className).concat(blended), left: body.scrollHeight - body.clientHeight - body.scrollTop };
+    });
+    ok(`${where}: 글을 끝까지 밀어도 창의 이름·장소·닫기가 가리지 않는다`, shown.hidden.length === 0 && Math.abs(shown.left) <= 1, `가린 것: ${shown.hidden.join(" / ")} · 남은 글 ${shown.left}px`);
+    await snap(`${shot}-end`, page);
+  }));
 });
