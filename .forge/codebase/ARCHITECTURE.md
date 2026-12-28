@@ -197,7 +197,7 @@ mapped: 2026-10-24
 - `frontend/src/mapGeo.js` — 순수 GeoJSON 변환·기하 계산(`coreBounds`·`placesToGeoJSON`·`buildJourneyLineGeoJSON`·`buildJourneyStopsGeoJSON`·`journeyStopGroups`·`buildParablesMiraclesGeoJSON`·`buildEventGeoJSON`·`buildSpiderGeoJSON`·`ringPositions`·`ringLabels`·`easeOutCubic`).
 - `frontend/src/mapRingController.js` — `createRingController(map, {...})`로 사건 링 펼침/접기 애니메이션과 스파이더 상태를 캡슐화. `MapView`가 `expandPlaceRef`/`expandedPlaceRef`로 selection effect와 공유한다.
 
-`MapView`의 프레이밍은 `clampPadding(map, padding)`을 거친다 — fitBounds 패딩 합이 컨테이너의 60%를 넘으면 maplibre가 줌을 최소로 클램프해 모바일에서 세계축소 뷰로 튀기 때문이다. 팝업 ref는 장소용(`popupRef`)과 비유·기적용(`pmPopupRef`)이 분리돼 있다.
+`MapView`의 프레이밍은 `clampPadding(map, padding)`을 거친다 — fitBounds 패딩 합이 컨테이너의 60%를 넘으면 maplibre가 줌을 최소로 클램프해 모바일에서 세계축소 뷰로 튀기 때문이다. 지도 안내 창은 장소와 비유·기적이 `popupRef` 하나를 함께 써 한 번에 하나만 뜬다. 겹친 표시를 누르면 맨 위의 `pm-circle`만 반응하고 아래 표시의 클릭 처리는 건너뛴다(`preventDefault` 표시).
 
 ## 절 레이어(VerseLayer)
 
