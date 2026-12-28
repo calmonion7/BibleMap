@@ -32,6 +32,22 @@ function clampPadding(map, padding) {
   return { top, bottom, left, right }
 }
 
+// 전체 맞춤. 정차지 이동(easeTo)과 어느 쪽이 먼저 오든 서로를 지우지 않게, 가운데는 고른 정차지가
+// 정하고 배율은 전체 맞춤이 정한다. framing.stop = 고른 정차지의 카메라, framing.zoom = 아직 닿지 않은 맞춤 배율.
+function fitAll(map, framing, bounds, options) {
+  const zoom = map.cameraForBounds(bounds, options)?.zoom
+  if (zoom == null) return
+  if (framing.stop) map.easeTo({ ...framing.stop, zoom })
+  else map.fitBounds(bounds, options)
+  holdZoom(map, framing, zoom)
+}
+
+// 움직임이 끝날 때까지만 목표 배율을 기억한다. 도중에 정차지를 고르면 그 이동이 이어받는다.
+function holdZoom(map, framing, zoom) {
+  framing.zoom = zoom
+  map.once('moveend', () => { framing.zoom = null })
+}
+
 export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null }) {
   const mapContainer = useRef(null)
   const mapRef = useRef(null)
@@ -44,6 +60,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 사건 링 펼침 제어 — selection effect가 자동 펼침을 위해 공유한다.
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
+  const framingRef = useRef({ stop: null, zoom: null }) // fitAll 참조
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
   const [noLocation, setNoLocation] = useState(false) // 선택 노드의 /places가 빈 배열일 때 안내
@@ -104,6 +121,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (pmPopupRef.current) { pmPopupRef.current.remove(); pmPopupRef.current = null }
       expandPlaceRef.current = null
       expandedPlaceRef.current = null
+      framingRef.current = { stop: null, zoom: null }
       mapRef.current = null
       setMapLoaded(false)
       map.remove()
@@ -114,6 +132,9 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     if (!mapLoaded) return
     const map = mapRef.current
     if (!map) return
+
+    // 이 요청보다 먼저 고른 정차지는 응답의 전체 맞춤을 막지 않는다. 뒤에 고른 것만 정차지 effect가 다시 적는다.
+    framingRef.current.stop = null
 
     // personId가 있으면 인물 기준 장소 fetch(장소 클릭으로 selectedNode가 바뀌어도 맵 장소 유지).
     // personId 없으면 selectedNode 기준 기존 거동.
@@ -186,7 +207,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
             ? { top: 70, bottom: sheet + 20, left: 40, right: 40 }
             : 80
           // outlier(원거리 장소)는 프레이밍에서 제외 — 근접 무리가 뭉치지 않게(마커는 그대로 렌더).
-          map.fitBounds(coreBounds(places) || bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
+          fitAll(map, framingRef.current, coreBounds(places) || bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
         }
         // primary가 이미 펼쳐져 있으면(마커 클릭으로 현재 줌에서 펼친 경우) 카메라를 건드리지 않는다.
       })
@@ -223,7 +244,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
         const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
         const sheet = Math.round(window.innerHeight * (JOURNEY_SHEET_VH / 100))
         const padding = isMobile ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
-        map.fitBounds(bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
+        framingRef.current.stop = null // 앞 여정에서 고른 것 — 지금 고른 것은 뒤의 정차지 effect가 옮긴다
+        fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
       }
     }
   }, [journeyStops, mapLoaded, personId])
@@ -244,6 +266,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     if (!mapLoaded) return
     const map = mapRef.current
     if (!map) return
+    const framing = framingRef.current
+    framing.stop = null
     if (activeStopIdx == null || !journeyStops) {
       map.getSource('journey-active-source').setData(EMPTY_GEOJSON)
       return
@@ -268,7 +292,14 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     const offset = isMobile ? [0, -Math.round(window.innerHeight * JOURNEY_SHEET_VH / 100) / 2] : null
     // prefers-reduced-motion: 카메라 즉시 점프(ADR-0024 — 재생·수동 이동 공통)
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    map.easeTo({ center: [g.lng, g.lat], ...(offset ? { offset } : {}), duration: reduceMotion ? 0 : 400 })
+    framing.stop = { center: [g.lng, g.lat], ...(offset ? { offset } : {}), duration: reduceMotion ? 0 : 400 }
+    const { zoom } = framing // easeTo가 앞 움직임을 끝내며 비우므로 먼저 읽는다
+    if (zoom == null) {
+      map.easeTo(framing.stop)
+    } else {
+      map.easeTo({ ...framing.stop, zoom })
+      holdZoom(map, framing, zoom)
+    }
   }, [activeStopIdx, mapLoaded, journeyStops])
 
   // 비유·기적 소스 데이터(task#249) — 인물/투어 선택과 무관하게 fetch 결과가 오면 1회 반영.

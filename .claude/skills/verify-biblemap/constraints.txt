@@ -6,7 +6,7 @@ click==8.5.1
 h11==0.16.0
 idna==3.22
 numpy==2.5.2
-pillow==12.3.0
+pillow==13.0.0
 pydantic==2.14.4
 pydantic_core==2.50.5
 pytz==2026.6

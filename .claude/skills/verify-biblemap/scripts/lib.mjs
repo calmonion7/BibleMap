@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i < 0 ? fallback : process.argv[i + 1]; };
 // 지도 바탕 그림(ArcGIS)과 글꼴(protomaps)은 바깥에서 온다. 인터넷 없이도 같은 결과가 나오게 대신 준다. 그래서 바탕 그림은 확인하지 않고, 지도 위의 글자는 이 Mac 의 글꼴로 보인다
-const TILE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mM8c+bMfwAG5gLzN2p9XAAAAABJRU5ErkJggg==", "base64");
+const TILE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGM4ceLEfwAIDANYH/+28wAAAABJRU5ErkJggg==", "base64");
 const outside = (route) => (/\.pbf/.test(route.request().url()) ? route.fulfill({ contentType: "application/x-protobuf", body: Buffer.alloc(0) }) : /MapServer\/tile/.test(route.request().url()) ? route.fulfill({ contentType: "image/png", body: TILE }) : route.abort());
 
 /** 한 번의 구동. work 는 { BASE, open, ok, snap } 을 받는다. 하나라도 실패하면 1 로 끝난다 */
@@ -41,18 +41,21 @@ export async function drive(name, fallbackBase, work) {
   process.exit(failed === 0 ? 0 : 1);
 }
 
-/** 한 인물의 여정: 목록의 첫 장소를 고르면 지도가 그리로 가고, 지도 한가운데의 표시를 누르면 그 장소가 열린다 */
-export async function walkJourney(page, ok, name) {
+/** 한 인물의 여정: 목록의 첫 장소를 고르면 지도가 그리로 가고, 지도 한가운데의 표시를 누르면 그 장소가 열린다. 장소를 고른 바로 뒤에 할 일이 있으면 picked 로 준다 */
+export async function walkJourney(page, ok, name, picked = async () => {}) {
   await page.getByText(`${name}의 여정`, { exact: true }).waitFor();
   const canvas = page.locator("canvas.maplibregl-canvas");
   await canvas.waitFor();
   const place = page.locator("[data-open-place]").first(), id = await place.getAttribute("data-open-place"), label = await place.innerText();
-  const box = await canvas.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
   // 줄을 누르면 고른 장소가 지도 한가운데로 온다. 표시 위에서는 손가락 모양이 된다
   await place.locator("xpath=../..").click({ position: { x: 5, y: 5 } });
-  let hand = false;
+  await picked();
+  let hand = false, x = 0, y = 0;
   for (let i = 0; i < 60 && !hand; i++) {
     await page.waitForTimeout(500);
+    // 지도는 숨은 탭에서 먼저 작게 만들어졌다가 탭이 열리면 커진다. 그래서 볼 때마다 다시 잰다
+    const box = await canvas.boundingBox();
+    x = box.x + box.width / 2; y = box.y + box.height / 2;
     await page.mouse.move(x + 60, y + 60); await page.mouse.move(x, y);
     hand = await canvas.evaluate((c) => c.style.cursor === "pointer");
   }
