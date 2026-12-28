@@ -1,0 +1,26 @@
+# 장면 그림을 만드는 도구(scripts/canon)의 테스트 가운데 실패하는 것으로 아는 것. 사이트에는 영향이 없다
+
+# ── main(544da00)에서 어디서나 실패한다. 자료가 서로 맞지 않는다
+# 인물 정본에 solomon-sword-bearer 가 있는데 판정 화면의 이름표(make_night_page.NAME)에 없다
+test_whole_prompt.WideQuestions.test_every_cast_named
+# 두 어머니 장면의 명세: 솔로몬보다 오른쪽에 한 사람 꼴 칸이 있고, 칼 든 사람의 문장에서 찾는 말이 없다
+test_whole_prompt.GuideSide.test_side_word_matches_outermost_person
+test_whole_prompt.WholePromptOrder.test_costume_after_gesture (scene='authored-solomon-jerusalem-two-mothers', cast='solomon-sword-bearer')
+# 헤브론 장면의 명세에 나중에 더한 cast_override_why 에 「기름」이 들어 있다
+test_spec_judge.Mutants.test_each_mutant_removes_its_element
+# 솔로몬 탄생 곁 그림의 판정 기록(회차 3)이 없다
+test_judge_rounds.JudgeRounds.test_plausibility_recount (v=[])
+test_judge_rounds.JudgeRounds.test_plausibility_recount (v=['--v', '2'])
+
+# ── 저장소에 없는 것이 있어야 통과한다. 그림을 만드는 Mac 의 홈(~/.local/biblemap-imggen)에서만 통과한다
+# 지난 회차의 그림
+test_judge_rounds.JudgeRounds.test_restyle_rounds_recount (round='r1')
+test_judge_rounds.JudgeRounds.test_restyle_rounds_recount (round='r2')
+test_judge_rounds.JudgeRounds.test_restyle_rounds_recount (round='r3')
+test_judge_rounds.JudgeRounds.test_restyle_rounds_recount (round='r4')
+test_judge_rounds.JudgeRounds.test_restyle_rounds_recount (round='r4e')
+test_judge_rounds.JudgeRounds.test_restyle_rounds_recount (round='r5')
+test_judge_rounds.JudgeRounds.test_restyle_rounds_recount (round='r6')
+# 문장의 길이를 세는 모델 파일
+test_scene_rules.Inset.test_birth_passes
+test_scene_rules.SpecGate.test_gibeah_passes_now

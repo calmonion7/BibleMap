@@ -1,0 +1,75 @@
+// 구동 스크립트가 함께 쓰는 것: 인자, 바깥 주소 대신하기, 단언, 캡처, 끝내기.
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright";
+
+const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i < 0 ? fallback : process.argv[i + 1]; };
+// 지도 바탕 그림(ArcGIS)과 글꼴(protomaps)은 바깥에서 온다. 인터넷 없이도 같은 결과가 나오게 대신 준다. 그래서 바탕 그림은 확인하지 않고, 지도 위의 글자는 이 Mac 의 글꼴로 보인다
+const TILE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mM8c+bMfwAG5gLzN2p9XAAAAABJRU5ErkJggg==", "base64");
+const outside = (route) => (/\.pbf/.test(route.request().url()) ? route.fulfill({ contentType: "application/x-protobuf", body: Buffer.alloc(0) }) : /MapServer\/tile/.test(route.request().url()) ? route.fulfill({ contentType: "image/png", body: TILE }) : route.abort());
+
+/** 한 번의 구동. work 는 { BASE, open, ok, snap } 을 받는다. 하나라도 실패하면 1 로 끝난다 */
+export async function drive(name, fallbackBase, work) {
+  const BASE = arg("--base", process.env.BASE || fallbackBase), OUT = arg("--out", "");
+  let failed = 0, passed = 0, last = null;
+  const broken = new Set();
+  const ok = (what, cond, detail = "") => { cond ? passed++ : failed++; console.log(`${cond ? "✓" : "✗"} ${what}${!cond && detail ? ` — ${detail}` : ""}`); };
+  const snap = async (n, page = last) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: path.join(OUT, `${n}.png`) }); } };
+  const browser = await chromium.launch();
+  /** 새 방문자로 연다. 소개 영상은 꺼 둔다(intro: true 면 켠 채로) */
+  const open = async (hash, { phone = false, intro = false } = {}) => {
+    const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 820 }, isMobile: phone, hasTouch: phone, locale: "ko-KR" });
+    if (!intro) await ctx.addInitScript(() => localStorage.setItem("biblemap-intro", "off"));
+    await ctx.route((u) => u.origin !== new URL(BASE).origin && /^https?:$/.test(u.protocol), outside);
+    const page = last = await ctx.newPage();
+    page.setDefaultTimeout(45_000);
+    page.on("pageerror", (e) => broken.add(`화면 오류: ${e.message.split("\n")[0]}`));
+    page.on("response", (r) => { if (r.url().startsWith(BASE) && r.status() >= 400) broken.add(`HTTP ${r.status()} ${new URL(r.url()).pathname}`); });
+    await page.goto(`${BASE}/${hash}`);
+    return page;
+  };
+  try {
+    await work({ BASE, open, ok, snap });
+  } catch (e) {
+    ok("끝까지 써 본다", false, e.message.split("\n").slice(0, 4).join(" "));
+    if (last) await snap("failed").catch(() => {});
+  } finally {
+    await browser.close();
+  }
+  ok("화면 오류와 실패한 요청이 없다", broken.size === 0, [...broken].slice(0, 5).join(" / "));
+  console.log(`${name}: 통과 ${passed} · 실패 ${failed} (${BASE})`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+/** 한 인물의 여정: 목록의 첫 장소를 고르면 지도가 그리로 가고, 지도 한가운데의 표시를 누르면 그 장소가 열린다 */
+export async function walkJourney(page, ok, name) {
+  await page.getByText(`${name}의 여정`, { exact: true }).waitFor();
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  await canvas.waitFor();
+  const place = page.locator("[data-open-place]").first(), id = await place.getAttribute("data-open-place"), label = await place.innerText();
+  const box = await canvas.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+  // 줄을 누르면 고른 장소가 지도 한가운데로 온다. 표시 위에서는 손가락 모양이 된다
+  await place.locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+  let hand = false;
+  for (let i = 0; i < 60 && !hand; i++) {
+    await page.waitForTimeout(500);
+    await page.mouse.move(x + 60, y + 60); await page.mouse.move(x, y);
+    hand = await canvas.evaluate((c) => c.style.cursor === "pointer");
+  }
+  ok(`${name}: 고른 장소(${label})의 표시가 지도 한가운데에 있다`, hand);
+  await page.mouse.click(x, y);
+  const sheet = page.locator(`[data-node-sheet="${id}"]`);
+  await sheet.getByText(label).first().waitFor();
+  ok(`${name}: 지도의 표시를 누르면 그 장소가 열린다`, true);
+  return id;
+}
+
+/** 이야기 여행을 재생해 첫 장면의 그림이 나오는지 본다 */
+export async function playTour(page, ok, title) {
+  await page.getByRole("button", { name: "투어 재생" }).first().click();
+  const panel = page.locator("[data-sketch-panel]");
+  await panel.waitFor();
+  await panel.locator("svg path, iframe").first().waitFor({ state: "attached" });
+  ok(`${title}: 재생하면 첫 장면의 그림과 설명이 나온다`, (await page.getByText(/^1\/\d+$/).isVisible()) && (await panel.innerText()).trim().length > 5);
+  return panel;
+}
