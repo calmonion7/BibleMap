@@ -10,7 +10,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 fail=0
-OUT=/tmp/biblemap-check.$$.out
+OUT="${TMPDIR:-/tmp}"/biblemap-check.$$.out
 
 run() {  # run <라벨> <명령...>
   local label="$1"; shift
