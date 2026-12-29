@@ -32,20 +32,21 @@ function clampPadding(map, padding) {
   return { top, bottom, left, right }
 }
 
-// 전체 맞춤. 정차지 이동(easeTo)과 어느 쪽이 먼저 오든 서로를 지우지 않게, 가운데는 고른 정차지가
-// 정하고 배율은 전체 맞춤이 정한다. framing.stop = 고른 정차지의 카메라, framing.zoom = 아직 닿지 않은 맞춤 배율.
-function fitAll(map, framing, bounds, options) {
-  const zoom = map.cameraForBounds(bounds, options)?.zoom
-  if (zoom == null) return
-  if (framing.stop) map.easeTo({ ...framing.stop, zoom })
-  else map.fitBounds(bounds, options)
-  holdZoom(map, framing, zoom)
+// 지도를 옮긴다. 움직임이 자기 목표(goal)를 들고 다녀, 도중에 끊는 쪽이 목표까지 보낸 뒤 이어 간다(framingRef 참조).
+function moveTo(map, goal) {
+  map.easeTo(goal, { goal })
 }
 
-// 움직임이 끝날 때까지만 목표 배율을 기억한다. 도중에 정차지를 고르면 그 이동이 이어받는다.
-function holdZoom(map, framing, zoom) {
-  framing.zoom = zoom
-  map.once('moveend', () => { framing.zoom = null })
+function fitTo(map, bounds, options) {
+  map.fitBounds(bounds, options, { goal: map.cameraForBounds(bounds, options) })
+}
+
+// 전체 맞춤. 정차지 이동과 어느 쪽이 먼저 오든 서로를 지우지 않게, 가운데는 고른 정차지가
+// 정하고 배율은 전체 맞춤이 정한다.
+function fitAll(map, framing, bounds, options) {
+  if (!framing.stop) { fitTo(map, bounds, options); return }
+  const zoom = map.cameraForBounds(bounds, options)?.zoom
+  if (zoom != null) moveTo(map, { ...framing.stop, zoom })
 }
 
 export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null, listBeside = true, shortPhone = false }) {
@@ -59,7 +60,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 사건 링 펼침 제어 — selection effect가 자동 펼침을 위해 공유한다.
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
-  const framingRef = useRef({ stop: null, zoom: null }) // fitAll 참조
+  // stop = 고른 정차지의 카메라, goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
+  const framingRef = useRef({ stop: null, goal: null })
   const sheetRef = useRef(null) // 지금 카메라가 맞춰져 있는, 여정 목록이 지도 아래를 덮는 높이
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
@@ -102,6 +104,10 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       },
     })
 
+    // 목표는 여기서만 적고 지운다. 끊긴 움직임도 moveend를 내므로, 이어 가려면 새로 움직이기 전에 읽는다.
+    map.on('movestart', (e) => { framingRef.current.goal = e.goal ?? null })
+    map.on('moveend', () => { framingRef.current.goal = null })
+
     const ring = createRingController(map, { expandedPlaceRef, setError })
     expandPlaceRef.current = ring.expandPlace
 
@@ -120,7 +126,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (popupRef.current) { popupRef.current.remove(); popupRef.current = null }
       expandPlaceRef.current = null
       expandedPlaceRef.current = null
-      framingRef.current = { stop: null, zoom: null }
+      framingRef.current = { stop: null, goal: null }
       mapRef.current = null
       setMapLoaded(false)
       map.remove()
@@ -199,7 +205,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           const padding = isMobile
             ? { top: 100, bottom: sheet + 120, left: 90, right: 120 }
             : 140
-          map.fitBounds(bounds, { padding: clampPadding(map, padding), maxZoom: 7, duration: 600 })
+          fitTo(map, bounds, { padding: clampPadding(map, padding), maxZoom: 7, duration: 600 })
         } else if (!primary) {
           // 인물/집단 — 전체 장소를 한눈에. 모바일은 하단 시트/상단 네비만큼 패딩. 낮은 화면은 목록이 왼쪽이라 데스크톱과 같다.
           const padding = isMobile && !isShortScreen(window.innerWidth, window.innerHeight)
@@ -262,6 +268,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 폰을 돌리거나 재생을 켜고 끄면 여정 목록의 자리(왼쪽·아래·없음)가 바뀐다. 이동은 시작할 때의 지도 크기로
   // 가운데를 정하므로, 아래 정차지 이동보다 먼저 새 크기를 알린다. 지도는 상자의 한가운데만 지키므로,
   // 목록이 덮는 높이가 달라진 만큼 옮겨 보이는 지도의 가운데를 지킨다(고른 정차지가 없는 전체 보기도).
+  // panBy는 진행 중인 움직임을 그 자리에서 끊으므로, 움직이는 중이면 그 목표까지 먼저 보낸다.
   const isPlayback = playbackIdx != null
   useEffect(() => {
     if (!mapLoaded) { sheetRef.current = null; return }
@@ -271,7 +278,10 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     const sheet = journeySheetHeight(window.innerWidth, window.innerHeight, isPlayback)
     const moved = sheet - (sheetRef.current ?? sheet)
     sheetRef.current = sheet
-    if (moved) map.panBy([0, moved / 2], { duration: 0 })
+    if (!moved) return
+    const { goal } = framingRef.current
+    if (goal) moveTo(map, { ...goal, duration: 0 })
+    map.panBy([0, moved / 2], { duration: 0 })
   }, [mapLoaded, isPlayback, listBeside])
 
   // 활성 정차지 강조 + 카메라 이동 (activeStopIdx prop 변경 시, 재생을 켜고 끌 때, 여정 목록의 자리가 바뀔 때)
@@ -306,13 +316,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     // prefers-reduced-motion: 카메라 즉시 점프(ADR-0024 — 재생·수동 이동 공통)
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     framing.stop = { center: [g.lng, g.lat], ...(offset ? { offset } : {}), duration: reduceMotion ? 0 : 400 }
-    const { zoom } = framing // easeTo가 앞 움직임을 끝내며 비우므로 먼저 읽는다
-    if (zoom == null) {
-      map.easeTo(framing.stop)
-    } else {
-      map.easeTo({ ...framing.stop, zoom })
-      holdZoom(map, framing, zoom)
-    }
+    // 아직 닿지 않은 맞춤이 있으면 그 배율을 이어받는다
+    moveTo(map, { ...framing.stop, zoom: framing.goal?.zoom ?? map.getZoom() })
   }, [activeStopIdx, mapLoaded, journeyStops, isPlayback, listBeside])
 
   // 비유·기적 소스 데이터(task#249) — 인물/투어 선택과 무관하게 fetch 결과가 오면 1회 반영.

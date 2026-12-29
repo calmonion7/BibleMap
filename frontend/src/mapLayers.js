@@ -189,7 +189,9 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
     if (hitsPm(e)) return
     const [feature] = e.features
     const zoom = await map.getSource('places-source').getClusterExpansionZoom(feature.properties.cluster_id)
-    if (zoom != null) map.easeTo({ center: feature.geometry.coordinates, zoom, duration: 400 })
+    if (zoom == null) return
+    const goal = { center: feature.geometry.coordinates, zoom, duration: 400 }
+    map.easeTo(goal, { goal }) // goal은 MapView framingRef 참조
   })
 
   map.on('mouseenter', 'places-cluster', () => {

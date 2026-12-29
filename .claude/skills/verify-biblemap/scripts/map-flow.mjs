@@ -191,10 +191,68 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     await snap("9-phone-turned-all", page);
   };
 
+  // 지도가 움직이는 도중에 목록 자리가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
+  const whileMoving = async (what, shot, { start, change, sheet = 0 }) => {
+    const page = await open("#/tour/gospel-of-jesus", { phone: true });
+    await page.addInitScript(() => {
+      const real = performance.now.bind(performance);
+      let speed = 1, at = 0, from = 0;
+      performance.now = () => at + (real() - from) * speed;
+      window.clockSpeed = (to) => { at = performance.now(); from = real(); speed = to; };
+    });
+    const clock = (speed) => page.evaluate((to) => window.clockSpeed(to), speed);
+    /** 보이는 지도의 가운데에서 가로 ±160, 세로 ±110 안에 표시가 있는 자리들. 점이 많아 마우스를 옮기지 않고 지도에 바로 알린다 */
+    const marks = (covered = 0) => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
+      const box = c.getBoundingClientRect(), hits = [];
+      const move = (clientX, clientY) => c.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
+      for (let dx = -160; dx <= 160; dx += 4) for (let dy = -110; dy <= 110; dy += 4) {
+        move(box.x + 1, box.y + 1); move(box.x + box.width / 2 + dx, box.y + (box.height - covered) / 2 + dy);
+        if (c.style.cursor === "pointer") hits.push(`${dx},${dy}`);
+      }
+      return hits;
+    }, covered);
+    // 표시의 가장자리는 1px 에도 갈리므로 사방이 다 표시인 안쪽만 견준다
+    const inner = (hits) => hits.filter((h) => { const [x, y] = h.split(",").map(Number); return [[x - 4, y], [x + 4, y], [x, y - 4], [x, y + 4]].every((n) => hits.includes(n.join(","))); });
+    const kept = (want, got) => want.filter((h) => got.includes(h)).length;
+    /** 처음부터 해서 바꾸기 바로 전과 다 멈춘 뒤의 표시 자리를 돌려준다 */
+    const run = async (speed) => {
+      await page.setViewportSize({ width: 640, height: 360 });
+      await page.reload();
+      await page.getByRole("button", { name: "투어 재생" }).waitFor();
+      await page.waitForTimeout(2000); // 지도가 뜨고 첫 맞춤이 멈출 때까지
+      await start(page, () => clock(speed));
+      await page.waitForTimeout(1500);
+      const before = await marks();
+      await change(page);
+      await clock(1);
+      await page.waitForTimeout(2000);
+      return { before, after: await marks(sheet) };
+    };
+    const still = await run(1), moving = await run(0.03);
+    const stop = inner(still.before), want = inner(still.after);
+    ok(`${what}: 지도가 움직이는 도중에 했다`, stop.length > 3 && kept(stop, moving.before) < stop.length, `멈췄을 때 ${stop.length}곳 · 하기 바로 전 ${kept(stop, moving.before)}곳`);
+    ok(`${what}: 멈춘 뒤에 한 것과 표시 자리가 같다`, want.length > 3 && kept(want, moving.after) === want.length, `멈춘 뒤에 했을 때 ${want.length}곳 · 도중에 했을 때 ${kept(want, moving.after)}곳`);
+    await snap(shot, page);
+  };
+  const play = (page) => page.getByRole("button", { name: "투어 재생" }).click(), exit = (page) => page.getByRole("button", { name: "재생 종료" }).click();
+  // 다른 투어에 갔다가 돌아오면 전체 맞춤이 움직인다
+  const wholeView = async (page, slow) => {
+    const go = async (tour, title) => { await page.evaluate((to) => { location.hash = to; }, `#/tour/${tour}`); await page.getByText(title, { exact: true }).first().waitFor(); };
+    await go("creation-to-flood", "창조에서 홍수까지");
+    await page.waitForTimeout(1500);
+    await slow();
+    await go("gospel-of-jesus", "예수의 생애");
+  };
+  const moves = [
+    ["전체 맞춤 도중 폰을 세우기", "9-moving-turned", { start: wholeView, change: (page) => page.setViewportSize({ width: 360, height: 640 }), sheet: 640 * 0.42 }],
+    ["전체 맞춤 도중 투어를 재생하고 끝내기", "9-moving-play", { start: wholeView, change: async (page) => { await play(page); await exit(page); } }],
+    ["재생의 첫 장소로 가는 도중 끝내기", "9-moving-exit", { start: async (page, slow) => { await slow(); await play(page); }, change: exit }],
+  ];
+
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
   // 눕힌 폰은 여정 목록이 지도 왼쪽에 있어, 고른 장소와 안내 창이 지도 전체를 기준으로 한다
-  await Promise.all([buttonsApart([568, 320]), buttonsApart([640, 360]), wholeViewTurns(), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
+  await Promise.all([buttonsApart([568, 320]), buttonsApart([640, 360]), wholeViewTurns(), ...moves.map((m) => whileMoving(...m)), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
     const landscape = width > height;
     const where = `폰 ${width}×${height}${reduced ? ` ${reduced}` : ""}`, shot = `10-phone-overlap-${width}${reduced ? "-reduced" : ""}`;
     const page = await open("#/person/jesus", { phone: true });
