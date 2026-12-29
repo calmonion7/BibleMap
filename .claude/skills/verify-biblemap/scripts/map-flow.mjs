@@ -11,7 +11,7 @@ async function tapOverlap(page, ok, where, { phone = false } = {}) {
   for (let i = 0; i < 60 && hand < 2; i++) {
     await page.waitForTimeout(500);
     const box = await canvas.boundingBox();
-    // 폰은 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮어, 고른 장소가 그 절반만큼 위에 온다
+    // 세운 폰은 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮어, 고른 장소가 그 절반만큼 위에 온다
     x = box.x + box.width / 2; y = box.y + box.height / 2 - (phone ? (page.viewportSize().height * 0.42) / 2 : 0);
     await page.mouse.move(x + 60, y + 60); await page.mouse.move(x, y);
     hand = (await canvas.evaluate((c) => c.style.cursor === "pointer")) ? hand + 1 : 0;
@@ -107,19 +107,36 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
 
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
-  await Promise.all([[360, 640], [390, 844], [360, 640, "모션 줄임"]].map(async ([width, height, reduced]) => {
+  // 눕힌 폰은 여정 목록이 지도 왼쪽에 있어, 고른 장소와 안내 창이 지도 전체를 기준으로 한다
+  await Promise.all([[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
+    const landscape = width > height;
     const where = `폰 ${width}×${height}${reduced ? ` ${reduced}` : ""}`, shot = `10-phone-overlap-${width}${reduced ? "-reduced" : ""}`;
     const page = await open("#/person/jesus", { phone: true });
     await page.setViewportSize({ width, height });
+    // 뜨자마자 크기를 바꾸면 앱이 아직 듣기 전이라 좁은 배치로 남는다. 눕힌 크기는 그 크기로 다시 연다
+    if (landscape) await page.reload();
     if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
     const title = page.getByText("예수의 여정", { exact: true });
     await title.waitFor();
     await page.getByRole("button", { name: "비유·기적" }).click();
     await page.getByText(/위치 없는 비유 \d+건/).waitFor();
-    const popups = await tapOverlap(page, ok, where, { phone: true });
+    if (landscape) {
+      const canvas = await page.locator("canvas.maplibregl-canvas").boundingBox(), side = await title.locator("xpath=../../../..").boundingBox();
+      ok(`${where}: 여정 목록이 지도 왼쪽에 있다`, side.x + side.width <= canvas.x, `목록 오른쪽 끝 ${side.x + side.width} · 지도 왼쪽 끝 ${canvas.x}`);
+    }
+    const popups = await tapOverlap(page, ok, where, { phone: !landscape });
     const map = await page.locator("canvas.maplibregl-canvas").boundingBox(), list = await title.locator("xpath=../../../..").boundingBox();
-    ok(`${where}: 안내 창이 여정 목록 위쪽의 지도 안에 다 들어온다`, popups.length > 0 && popups.every((p) => p.bottom <= list.y && p.top >= map.y && p.left >= map.x && p.right <= map.x + map.width),
-      `지도 위 끝 ${map.y} · 목록 위 끝 ${list.y} · 창 ${popups.map((p) => `위 ${p.top} 아래 ${p.bottom} 왼쪽 ${p.left} 오른쪽 ${p.right}`).join(" / ")}`);
+    const inMap = (r) => r.top >= map.y && r.bottom <= map.y + map.height && r.left >= map.x && r.right <= map.x + map.width;
+    const spots = popups.map((p) => `위 ${p.top} 아래 ${p.bottom} 왼쪽 ${p.left} 오른쪽 ${p.right}`).join(" / ");
+    if (landscape) {
+      ok(`${where}: 안내 창이 지도 안에 다 들어온다`, popups.length > 0 && popups.every(inMap), `지도 위 ${map.y} 아래 ${map.y + map.height} 왼쪽 ${map.x} 오른쪽 ${map.x + map.width} · 창 ${spots}`);
+      // 글을 밀기 전에 설명이 두 줄 넘게 지도 안에 보인다
+      const body = await page.locator(".maplibregl-popup [data-pm-body]").first().evaluate((el) => { const { top, bottom, left, right, height } = el.getBoundingClientRect(); return { top, bottom, left, right, height }; });
+      ok(`${where}: 밀기 전에도 설명이 40px 넘게 지도 안에 보인다`, body.height >= 40 && inMap(body), `설명 높이 ${body.height} 위 ${body.top} 아래 ${body.bottom} · 지도 아래 끝 ${map.y + map.height}`);
+    } else {
+      ok(`${where}: 안내 창이 여정 목록 위쪽의 지도 안에 다 들어온다`, popups.length > 0 && popups.every((p) => p.bottom <= list.y && p.top >= map.y && p.left >= map.x && p.right <= map.x + map.width),
+        `지도 위 끝 ${map.y} · 목록 위 끝 ${list.y} · 창 ${spots}`);
+    }
     await snap(shot, page);
     // 글을 끝까지 민 뒤에도 이름·단추·닫기가 그 자리에 있고 다른 것에 가리지 않는다
     const shown = await page.locator(".maplibregl-popup").first().evaluate((popup) => {
