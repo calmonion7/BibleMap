@@ -1,6 +1,37 @@
-// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적, 폰.
+// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰.
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
 import { drive, walkJourney } from "./lib.mjs";
+
+/** 예수의 지도에서 비유·기적을 켜고, 목록에서 고른 가버나움(비유·기적과 장소, 여정 번호가 겹친 곳)을 누른다. 안내 창이 멈춘 뒤 창마다의 글과 자리를 돌려준다 */
+async function tapOverlap(page, ok, where, { phone = false } = {}) {
+  const canvas = page.locator("canvas.maplibregl-canvas"), popups = page.locator(".maplibregl-popup");
+  await page.locator('[data-open-place="authored-place-capernaum"]').first().locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+  // 두 번 이어서 손가락 모양이어야 누른다. 지나가는 표시가 아니라 멈춘 지도의 표시를 누르려는 것이다
+  let hand = 0, x = 0, y = 0;
+  for (let i = 0; i < 60 && hand < 2; i++) {
+    await page.waitForTimeout(500);
+    const box = await canvas.boundingBox();
+    // 폰은 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮어, 고른 장소가 그 절반만큼 위에 온다
+    x = box.x + box.width / 2; y = box.y + box.height / 2 - (phone ? (page.viewportSize().height * 0.42) / 2 : 0);
+    await page.mouse.move(x + 60, y + 60); await page.mouse.move(x, y);
+    hand = (await canvas.evaluate((c) => c.style.cursor === "pointer")) ? hand + 1 : 0;
+  }
+  ok(`${where}: 가버나움의 표시가 보이는 지도 가운데에 있다`, hand === 2);
+  await page.mouse.click(x, y);
+  await popups.first().waitFor();
+  const read = () => popups.evaluateAll((els) => els.map((e) => { const { top, bottom, left, right } = e.getBoundingClientRect(); return { text: e.innerText, top, bottom, left, right }; }));
+  let seen = await read();
+  for (let i = 0, still = 0; i < 50 && still < 3; i++) {
+    await page.waitForTimeout(200);
+    const now = await read();
+    still = JSON.stringify(now) === JSON.stringify(seen) ? still + 1 : 0;
+    seen = now;
+  }
+  ok(`${where}: 겹친 표시를 누르면 비유·기적 안내 창 하나만 뜬다`, seen.length === 1 && /✨ 기적|📜 비유/.test(seen[0].text), `창 ${seen.length}개: ${seen.map((p) => p.text.split("\n").slice(0, 2).join(" ")).join(" / ")}`);
+  const sheet = await page.locator("[data-node-sheet-open]").getAttribute("data-node-sheet-open");
+  ok(`${where}: 겹친 표시를 눌러도 장소 상세 시트가 올라오지 않는다`, sheet === "false", `data-node-sheet-open=${sheet}`);
+  return seen;
+}
 
 await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   let page = await open("#/");
@@ -63,9 +94,44 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   await page.getByText(/위치 없는 비유 \d+건/).waitFor();
   ok("신약 인물의 지도에서 비유·기적을 켠다", true);
   await snap("8-parables");
+  await tapOverlap(page, ok, "컴퓨터");
+  await snap("8-parables-overlap");
+  await page.locator(".maplibregl-popup", { hasText: /✨ 기적|📜 비유/ }).locator("[data-open-place]").click();
+  await page.locator('[data-place-view="authored-place-capernaum"]').waitFor();
+  ok("비유·기적 안내 창의 「이 장소 보기」를 누르면 그 장소가 열린다", true);
 
   page = await open("#/person/paul", { phone: true });
   await page.getByText("바울의 여정", { exact: true }).waitFor();
   ok("폰에서 여정 목록이 지도 아래에 나온다", (await page.locator("canvas.maplibregl-canvas").isVisible()) && (await page.locator("[data-open-place]").count()) > 5);
   await snap("9-phone");
+
+  // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
+  // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
+  await Promise.all([[360, 640], [390, 844], [360, 640, "모션 줄임"]].map(async ([width, height, reduced]) => {
+    const where = `폰 ${width}×${height}${reduced ? ` ${reduced}` : ""}`, shot = `10-phone-overlap-${width}${reduced ? "-reduced" : ""}`;
+    const page = await open("#/person/jesus", { phone: true });
+    await page.setViewportSize({ width, height });
+    if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+    const title = page.getByText("예수의 여정", { exact: true });
+    await title.waitFor();
+    await page.getByRole("button", { name: "비유·기적" }).click();
+    await page.getByText(/위치 없는 비유 \d+건/).waitFor();
+    const popups = await tapOverlap(page, ok, where, { phone: true });
+    const map = await page.locator("canvas.maplibregl-canvas").boundingBox(), list = await title.locator("xpath=../../../..").boundingBox();
+    ok(`${where}: 안내 창이 여정 목록 위쪽의 지도 안에 다 들어온다`, popups.length > 0 && popups.every((p) => p.bottom <= list.y && p.top >= map.y && p.left >= map.x && p.right <= map.x + map.width),
+      `지도 위 끝 ${map.y} · 목록 위 끝 ${list.y} · 창 ${popups.map((p) => `위 ${p.top} 아래 ${p.bottom} 왼쪽 ${p.left} 오른쪽 ${p.right}`).join(" / ")}`);
+    await snap(shot, page);
+    // 글을 끝까지 민 뒤에도 이름·단추·닫기가 그 자리에 있고 다른 것에 가리지 않는다
+    const shown = await page.locator(".maplibregl-popup").first().evaluate((popup) => {
+      const body = popup.querySelector("[data-pm-body]"), content = popup.querySelector(".maplibregl-popup-content"), close = popup.querySelector(".maplibregl-popup-close-button"), box = content.getBoundingClientRect();
+      if (!body) return { hidden: ["밀리는 글"], left: null };
+      body.scrollTop = body.scrollHeight;
+      const seen = (el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.top >= box.top && r.bottom <= box.bottom && (el === at || el.contains(at)); };
+      const parts = [...body.parentElement.children].filter((el) => el !== body).concat(close, body);
+      const blended = getComputedStyle(close).color === getComputedStyle(content).backgroundColor ? ["닫기(바탕과 같은 색)"] : [];
+      return { hidden: parts.filter((el) => !seen(el)).map((el) => el.innerText || el.className).concat(blended), left: body.scrollHeight - body.clientHeight - body.scrollTop };
+    });
+    ok(`${where}: 글을 끝까지 밀어도 창의 이름·장소·닫기가 가리지 않는다`, shown.hidden.length === 0 && Math.abs(shown.left) <= 1, `가린 것: ${shown.hidden.join(" / ")} · 남은 글 ${shown.left}px`);
+    await snap(`${shot}-end`, page);
+  }));
 });

@@ -1,4 +1,6 @@
 import maplibregl from 'maplibre-gl'
+import { MOBILE_BREAKPOINT, JOURNEY_SHEET_VH } from './constants'
+import { popupPan } from './mapGeo'
 import { PM_TYPE_COLOR } from './theme'
 
 export const EMPTY_GEOJSON = { type: 'FeatureCollection', features: [] }
@@ -7,15 +9,18 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
-function placePopupHTML(label, isPrimary, placeId) {
-  const typeLabel = isPrimary ? '📍 선택된 장소' : '📍 관련 장소'
-  // 장소 페이지 진입(task#270) — id 없는 피처는 링크를 달지 않는다.
-  const link = placeId
+// 장소 페이지 진입(task#270) — id 없는 피처는 링크를 달지 않는다. 장소·비유·기적 팝업이 함께 쓴다.
+function placeLinkHTML(placeId) {
+  return placeId
     ? `<button data-open-place="${escapeHtml(placeId)}" style="
         margin-top:8px;padding:5px 10px;border:1px solid #c9a227;border-radius:6px;
         background:#fff;color:#8a6d1f;font-size:11px;cursor:pointer;font-family:inherit;
       ">이 장소 보기 →</button>`
     : ''
+}
+
+function placePopupHTML(label, isPrimary, placeId) {
+  const typeLabel = isPrimary ? '📍 선택된 장소' : '📍 관련 장소'
   return `
     <div style="
       font-family: system-ui, -apple-system, sans-serif;
@@ -32,13 +37,13 @@ function placePopupHTML(label, isPrimary, placeId) {
         color: #7c8db0;
         letter-spacing: 0.3px;
       ">${typeLabel}</div>
-      ${link}
+      ${placeLinkHTML(placeId)}
     </div>
   `
 }
 
 // 비유·기적 팝업(task#249) — placePopupHTML과 동형. type별 뱃지색은 PM_TYPE_COLOR(theme.js) 공유.
-function parableMiraclePopupHTML({ type, name, placeName, note, verseText }) {
+function parableMiraclePopupHTML({ type, name, placeName, placeId, note, verseText }) {
   const typeLabel = type === 'miracle' ? '✨ 기적' : '📜 비유'
   const color = PM_TYPE_COLOR[type] || PM_TYPE_COLOR.parable
   const quote = verseText && verseText.length > 140 ? verseText.slice(0, 140) + '…' : verseText
@@ -47,10 +52,37 @@ function parableMiraclePopupHTML({ type, name, placeName, note, verseText }) {
       <div style="font-size: 11px; font-weight: 700; color: ${color}; margin-bottom: 3px;">${typeLabel}</div>
       <div style="font-size: 14px; font-weight: 700; color: #1a1a2e; margin-bottom: 4px;">${escapeHtml(name)}</div>
       ${placeName ? `<div style="font-size: 11px; color: #7c8db0; margin-bottom: 6px;">📍 ${escapeHtml(placeName)}</div>` : ''}
-      ${note ? `<div style="font-size: 12px; color: #333; line-height: 1.5; margin-bottom: 6px;">${escapeHtml(note)}</div>` : ''}
-      ${quote ? `<div style="font-size: 11.5px; color: #555; line-height: 1.5; font-style: italic; border-left: 2px solid ${color}; padding-left: 6px;">${escapeHtml(quote)}</div>` : ''}
+      ${placeId ? `<div style="margin-bottom: 8px;">${placeLinkHTML(placeId)}</div>` : ''}
+      <div data-pm-body style="overflow-y: auto;">
+        ${note ? `<div style="font-size: 12px; color: #333; line-height: 1.5; margin-bottom: 6px;">${escapeHtml(note)}</div>` : ''}
+        ${quote ? `<div style="font-size: 11.5px; color: #555; line-height: 1.5; font-style: italic; border-left: 2px solid ${color}; padding-left: 6px;">${escapeHtml(quote)}</div>` : ''}
+      </div>
     </div>
   `
+}
+
+const PM_POPUP_OFFSET = 12 // px — 비유·기적 표시와 팝업 사이 틈
+
+// 모바일: 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 지도 하단을 덮으므로 팝업을 시트 위 가시영역 안에 맞춘다.
+// 팝업이 그보다 길면 설명·구절만 줄여 안에서 밀게 하고(이름·닫기는 늘 보이게), 그다음 지도를 옮긴다.
+function fitPopupAboveSheet(map, popup) {
+  const EDGE = 8 // px — 가시영역 끝과의 여백
+  const MIN_BODY = 40 // px — 가로로 눕힌 폰처럼 자리가 모자라도 글 두 줄은 남긴다
+  const { clientWidth, clientHeight } = map.getContainer()
+  const area = {
+    left: EDGE, top: EDGE, right: clientWidth - EDGE,
+    bottom: clientHeight - Math.round(window.innerHeight * JOURNEY_SHEET_VH / 100) - EDGE,
+  }
+  const el = popup.getElement()
+  const body = el.querySelector('[data-pm-body]')
+  const over = el.offsetHeight + PM_POPUP_OFFSET - (area.bottom - area.top)
+  if (over > 0) body.style.maxHeight = `${Math.max(MIN_BODY, body.offsetHeight - over)}px`
+  const size = { width: el.offsetWidth, height: el.offsetHeight + PM_POPUP_OFFSET }
+  const [x, y] = popupPan(map.project(popup.getLngLat()), size, area)
+  if (!x && !y) return
+  // prefers-reduced-motion: 즉시 점프(ADR-0024 — MapView 정차지 이동과 동일)
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  map.panBy([x, y], { duration: reduceMotion ? 0 : 400 })
 }
 
 // 팝업 안 "이 장소 보기" 버튼 배선 — 팝업은 HTML 문자열이라 렌더 뒤 요소에 직접 리스너를 건다.
@@ -60,21 +92,33 @@ function wirePlaceLink(popup, onOpenPlace) {
   if (el) el.addEventListener('click', () => onOpenPlace(el.getAttribute('data-open-place')))
 }
 
-export function registerEventHandlers(map, { collapseRing, collapseSpider, expandPlace, spiderifyPlaces, onSelectNode, popupRef, expandedPlaceRef, onJourneyStopClick, pmPopupRef, onOpenPlace }) {
+export function registerEventHandlers(map, { collapseRing, collapseSpider, expandPlace, spiderifyPlaces, onSelectNode, popupRef, expandedPlaceRef, onJourneyStopClick, onOpenPlace }) {
+  // 비유·기적은 맨 위에 그려진다 — 겹친 곳을 누르면 그 팝업만 열리고 아래 표시는 반응하지 않는다.
+  // 한 클릭의 처리들은 이벤트 객체를 함께 쓴다. 여기서 지도가 바로 옮겨질 수 있어(reduced-motion)
+  // 뒤의 처리가 누른 점을 다시 조회하면 못 찾는다 — 그래서 맨 먼저 등록하고 이벤트에 표시한다.
+  const hitsPm = (e) => e.defaultPrevented
+
   map.on('click', 'pm-circle', (e) => {
+    e.preventDefault()
+    collapseRing()
+    collapseSpider()
     const coords = e.features[0].geometry.coordinates.slice()
-    if (pmPopupRef.current) pmPopupRef.current.remove()
-    const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, maxWidth: '240px', offset: 12 })
+    if (popupRef.current) popupRef.current.remove()
+    const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
+    const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, maxWidth: '240px', offset: PM_POPUP_OFFSET, ...(isMobile ? { anchor: 'bottom' } : {}) })
       .setLngLat(coords)
       .setHTML(parableMiraclePopupHTML(e.features[0].properties))
       .addTo(map)
-    pmPopupRef.current = popup
+    popupRef.current = popup
+    wirePlaceLink(popup, onOpenPlace)
+    if (isMobile) fitPopupAboveSheet(map, popup)
   })
 
   map.on('mouseenter', 'pm-circle', () => { map.getCanvas().style.cursor = 'pointer' })
   map.on('mouseleave', 'pm-circle', () => { map.getCanvas().style.cursor = '' })
 
   map.on('click', 'places-circle', (e) => {
+    if (hitsPm(e)) return
     const overlapping = map.queryRenderedFeatures(e.point, { layers: ['places-circle'] })
     if (overlapping.length > 1) {
       spiderifyPlaces(overlapping, e.lngLat)
@@ -115,6 +159,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
   })
 
   map.on('click', 'place-spider-circle', (e) => {
+    if (hitsPm(e)) return
     const { id, label, isPrimary, originalLng, originalLat } = e.features[0].properties
     collapseSpider()
     expandPlace(id, originalLng, originalLat)
@@ -141,6 +186,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
   })
 
   map.on('click', 'places-cluster', async (e) => {
+    if (hitsPm(e)) return
     const [feature] = e.features
     const zoom = await map.getSource('places-source').getClusterExpansionZoom(feature.properties.cluster_id)
     if (zoom != null) map.easeTo({ center: feature.geometry.coordinates, zoom, duration: 400 })
@@ -154,6 +200,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
   })
 
   map.on('click', 'event-ring-circle', (e) => {
+    if (hitsPm(e)) return
     const { id } = e.features[0].properties
     if (id) onSelectNode(id)
   })
@@ -166,6 +213,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
   })
 
   map.on('click', 'journey-stop-circle', (e) => {
+    if (hitsPm(e)) return
     const { idx, placeId } = e.features[0].properties
     if (onJourneyStopClick && idx != null) onJourneyStopClick(idx) // idx는 장소 그룹 인덱스(activeStopIdx와 동일)
     if (placeId) onSelectNode(placeId) // 다른 장소 핀과 동일하게 상세 시트도 연다
@@ -182,13 +230,11 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
     const placeFeatures = map.queryRenderedFeatures(e.point, { layers: ['places-circle'] })
     const eventFeatures = map.queryRenderedFeatures(e.point, { layers: ['event-ring-circle'] })
     const spiderFeatures = map.queryRenderedFeatures(e.point, { layers: ['place-spider-circle'] })
-    const pmFeatures = map.queryRenderedFeatures(e.point, { layers: ['pm-circle'] })
-    if (!placeFeatures.length && !eventFeatures.length && !spiderFeatures.length) {
+    if (!placeFeatures.length && !eventFeatures.length && !spiderFeatures.length && !hitsPm(e)) {
       collapseRing()
       collapseSpider()
       if (popupRef.current) { popupRef.current.remove(); popupRef.current = null }
     }
-    if (!pmFeatures.length && pmPopupRef?.current) { pmPopupRef.current.remove(); pmPopupRef.current = null }
   })
 }
 

@@ -181,7 +181,7 @@ export default function ExploreStage({
             {/* ▶ 투어 재생 — 투어 모드 지도 상단 진입점(task#223). 재생 중엔 카드가 컨트롤 담당. */}
             {exploreTourId != null && !playback.active && journeyStops && journeyStops.length > 0 && (
               <button className="pressable" onClick={playback.start} style={{
-                position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 6,
+                position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 4,
                 display: 'flex', alignItems: 'center', gap: 6, padding: '9px 18px', borderRadius: 999,
                 background: TYPE_COLOR.Book, color: '#fff', border: 'none', cursor: 'pointer',
                 fontSize: 13, fontWeight: 700, font: 'inherit', boxShadow: 'var(--shadow-2)',

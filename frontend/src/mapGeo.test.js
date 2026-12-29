@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   coreBounds, ringLabels, ringPositions, easeOutCubic, placesToGeoJSON,
   buildEventGeoJSON, buildJourneyLineGeoJSON, journeyStopGroups,
-  buildJourneyStopsGeoJSON, buildParablesMiraclesGeoJSON, buildSpiderGeoJSON,
+  buildJourneyStopsGeoJSON, buildParablesMiraclesGeoJSON, buildSpiderGeoJSON, popupPan,
 } from './mapGeo'
 
 const place = (id, lng, lat, extra = {}) => ({ id, lng, lat, nameKo: id, isPrimary: false, ...extra })
@@ -251,6 +251,14 @@ describe('buildParablesMiraclesGeoJSON', () => {
     const fc = buildParablesMiraclesGeoJSON([{ id: 'a', type: 'parable', name: 'n', lng: 1, lat: 1 }])
     expect(fc.features[0].properties).toMatchObject({ placeName: '', note: '', verseText: '' })
   })
+
+  it('placeId를 싣고, 장소가 등록되지 않은 항목은 null (팝업의 "이 장소 보기" 유무)', () => {
+    const fc = buildParablesMiraclesGeoJSON([
+      { id: 'a', type: 'miracle', name: 'n', lng: 1, lat: 1, placeId: 'authored-place-capernaum' },
+      { id: 'b', type: 'miracle', name: 'n', lng: 1, lat: 1 },
+    ])
+    expect(fc.features.map((f) => f.properties.placeId)).toEqual(['authored-place-capernaum', null])
+  })
 })
 
 describe('buildSpiderGeoJSON', () => {
@@ -268,5 +276,36 @@ describe('buildSpiderGeoJSON', () => {
     expect(fc.features[0].properties).toMatchObject({
       id: 'p1', originalLng: 35, originalLat: 32, anchor: 'left',
     })
+  })
+})
+
+describe('popupPan — 표시 위에 뜬 창을 보이는 영역 안으로', () => {
+  const area = { left: 0, top: 0, right: 360, bottom: 270 }
+  const size = { width: 240, height: 200 }
+
+  it('이미 들어와 있으면 움직이지 않는다', () => {
+    expect(popupPan({ x: 180, y: 235 }, size, area)).toEqual([0, 0])
+    expect(popupPan({ x: 120, y: 200 }, size, area)).toEqual([0, 0]) // 끝에 딱 닿음
+  })
+
+  it('위로 넘치면 지도를 내린다 (panBy y가 음수)', () => {
+    expect(popupPan({ x: 180, y: 150 }, size, area)).toEqual([0, -50])
+  })
+
+  it('아래 여정 목록 쪽으로 넘치면 지도를 올린다', () => {
+    expect(popupPan({ x: 180, y: 300 }, size, area)).toEqual([0, 30])
+  })
+
+  it('왼쪽·오른쪽으로 넘치면 그만큼 옆으로 옮긴다', () => {
+    expect(popupPan({ x: 40, y: 235 }, size, area)).toEqual([-80, 0])
+    expect(popupPan({ x: 330, y: 235 }, size, area)).toEqual([90, 0])
+  })
+
+  it('영역의 여백을 지키고, 두 방향이 함께 넘치면 함께 옮긴다', () => {
+    expect(popupPan({ x: 40, y: 100 }, size, { left: 8, top: 8, right: 352, bottom: 262 })).toEqual([-88, -108])
+  })
+
+  it('영역보다 큰 창은 위 끝을 맞춘다 (이름·닫기가 먼저 보이게)', () => {
+    expect(popupPan({ x: 180, y: 300 }, { width: 240, height: 290 }, area)).toEqual([0, 10])
   })
 })

@@ -215,11 +215,24 @@ export function buildParablesMiraclesGeoJSON(items) {
           type: it.type,
           name: it.name,
           placeName: it.placeName || '',
+          placeId: it.placeId ?? null, // 팝업의 "이 장소 보기"용 — 장소가 등록된 항목만
           note: it.note || '',
           verseText: (it.verses || []).map((v) => v.textKo).filter(Boolean).join(' '),
         },
       })),
   }
+}
+
+// 표시 위에 뜬 창을 보이는 영역(area) 안으로 들이려면 지도를 얼마나 옮길지 — map.panBy에 줄 [x, y].
+// point: 표시의 화면 좌표(창의 아래 가운데), size.height: 창과 표시 사이 틈까지 넣은 높이.
+// 이미 들어와 있으면 [0, 0]. 영역보다 큰 창은 위·왼쪽 끝을 맞춘다(이름·닫기가 먼저 보이게).
+export function popupPan(point, size, area) {
+  const shift = (start, end, min, max) => Math.min(start - min, Math.max(0, end - max))
+  const left = point.x - size.width / 2
+  return [
+    shift(left, left + size.width, area.left, area.right),
+    shift(point.y - size.height, point.y, area.top, area.bottom),
+  ]
 }
 
 export function buildSpiderGeoJSON(features, positions, anchors) {
