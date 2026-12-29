@@ -187,6 +187,7 @@ export default function ExploreStage({
               activeStopIdx={effectiveStopIdx}
               onStopSelect={setActiveStopIdx}
               playbackIdx={playback.idx}
+              shortPhone={isMobile && shortScreen}
             />
             {/* ▶ 투어 재생 — 투어 모드 지도 상단 진입점(task#223). 재생 중엔 카드가 컨트롤 담당. */}
             {exploreTourId != null && !playback.active && journeyStops && journeyStops.length > 0 && (

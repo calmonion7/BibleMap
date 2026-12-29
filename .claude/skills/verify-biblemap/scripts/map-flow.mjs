@@ -161,6 +161,9 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     if (landscape) {
       const canvas = await page.locator("canvas.maplibregl-canvas").boundingBox(), side = await title.locator("xpath=../../../..").boundingBox();
       ok(`${where}: 여정 목록이 지도 왼쪽에 있다`, side.x + side.width <= canvas.x, `목록 오른쪽 끝 ${side.x + side.width} · 지도 왼쪽 끝 ${canvas.x}`);
+      // 고른 장소는 지도 한가운데에 온다. 왼쪽 위의 안내가 그 표시를 덮지 않는다
+      const note = await page.getByText(/위치 없는 비유 \d+건/).boundingBox(), middle = canvas.y + canvas.height / 2;
+      ok(`${where}: 위치 없는 비유 안내가 지도 한가운데보다 13px 넘게 위에, 지도 안에 있다`, note.y + note.height <= middle - 13 && note.x >= canvas.x && note.x + note.width <= canvas.x + canvas.width, `안내 아래 끝 ${note.y + note.height} · 지도 한가운데 ${middle}`);
     }
     const popups = await tapOverlap(page, ok, where, { phone: !landscape });
     const map = await page.locator("canvas.maplibregl-canvas").boundingBox(), list = await title.locator("xpath=../../../..").boundingBox();

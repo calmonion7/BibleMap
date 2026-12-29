@@ -48,7 +48,7 @@ function holdZoom(map, framing, zoom) {
   map.once('moveend', () => { framing.zoom = null })
 }
 
-export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null }) {
+export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null, shortPhone = false }) {
   const mapContainer = useRef(null)
   const mapRef = useRef(null)
   const popupRef = useRef(null)
@@ -363,28 +363,31 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
             border: '1px solid var(--line)', cursor: 'pointer', fontSize: 12, fontWeight: 600, font: 'inherit',
             boxShadow: 'var(--shadow-1)',
           }}>✨ 비유·기적</button>
-          {pmVisible && (
-            <div style={{ display: 'flex', gap: 4, background: 'var(--bg-1)', border: '1px solid var(--line)', borderRadius: 999, padding: 4, boxShadow: 'var(--shadow-1)' }}>
-              {PM_FILTERS.map(([key, label]) => (
-                <button key={key} onClick={() => setPmFilter(key)} style={{
-                  padding: '4px 10px', borderRadius: 999, border: 'none', cursor: 'pointer', font: 'inherit', fontSize: 11.5,
-                  background: pmFilter === key ? 'var(--ink)' : 'transparent',
-                  color: pmFilter === key ? 'var(--bg-1)' : 'var(--ink-dim)',
-                  fontWeight: pmFilter === key ? 700 : 500,
-                }}>{label}</button>
-              ))}
-            </div>
-          )}
-          {/* 지도↔연표 커버리지 간극 명시화(task#251) — 장소 없는 "가르침" 비유는 지도에 못 얹으므로 연표로 안내. */}
-          {pmVisible && pmNoLocCount > 0 && (
-            <div style={{
-              maxWidth: 220, fontSize: 11, lineHeight: 1.4, color: 'var(--ink-dim)',
-              background: 'var(--bg-1)', border: '1px solid var(--line)', borderRadius: 8,
-              padding: '6px 10px', boxShadow: 'var(--shadow-1)',
-            }}>
-              위치 없는 비유 {pmNoLocCount}건은 연표에서 확인
-            </div>
-          )}
+          {/* 눕힌 폰은 지도가 좁고 낮아 세로로 쌓으면 한가운데의 고른 장소를 덮는다 — 종류 단추와 안내를 둘째 줄에 나란히 둔다. */}
+          <div style={{ display: shortPhone ? 'flex' : 'contents', alignItems: 'flex-start', gap: 6 }}>
+            {pmVisible && (
+              <div style={{ display: 'flex', flexShrink: 0, gap: 4, background: 'var(--bg-1)', border: '1px solid var(--line)', borderRadius: 999, padding: 4, boxShadow: 'var(--shadow-1)' }}>
+                {PM_FILTERS.map(([key, label]) => (
+                  <button key={key} onClick={() => setPmFilter(key)} style={{
+                    padding: '4px 10px', borderRadius: 999, border: 'none', cursor: 'pointer', font: 'inherit', fontSize: 11.5,
+                    background: pmFilter === key ? 'var(--ink)' : 'transparent',
+                    color: pmFilter === key ? 'var(--bg-1)' : 'var(--ink-dim)',
+                    fontWeight: pmFilter === key ? 700 : 500,
+                  }}>{label}</button>
+                ))}
+              </div>
+            )}
+            {/* 지도↔연표 커버리지 간극 명시화(task#251) — 장소 없는 "가르침" 비유는 지도에 못 얹으므로 연표로 안내. */}
+            {pmVisible && pmNoLocCount > 0 && (
+              <div style={{
+                maxWidth: shortPhone ? 130 : 220, fontSize: 11, lineHeight: 1.4, color: 'var(--ink-dim)',
+                background: 'var(--bg-1)', border: '1px solid var(--line)', borderRadius: 8,
+                padding: '6px 10px', boxShadow: 'var(--shadow-1)',
+              }}>
+                위치 없는 비유 {pmNoLocCount}건은 연표에서 확인
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
