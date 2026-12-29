@@ -1,6 +1,6 @@
 import maplibregl from 'maplibre-gl'
-import { MOBILE_BREAKPOINT, JOURNEY_SHEET_VH } from './constants'
-import { popupPan } from './mapGeo'
+import { MOBILE_BREAKPOINT } from './constants'
+import { popupPan, isShortScreen, journeySheetHeight } from './mapGeo'
 import { PM_TYPE_COLOR } from './theme'
 
 export const EMPTY_GEOJSON = { type: 'FeatureCollection', features: [] }
@@ -63,15 +63,15 @@ function parableMiraclePopupHTML({ type, name, placeName, placeId, note, verseTe
 
 const PM_POPUP_OFFSET = 12 // px — 비유·기적 표시와 팝업 사이 틈
 
-// 모바일: 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 지도 하단을 덮으므로 팝업을 시트 위 가시영역 안에 맞춘다.
+// 폰: 팝업을 지도의 가시영역 안에 맞춘다. 세운 폰은 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 덮은 만큼을 뺀다.
 // 팝업이 그보다 길면 설명·구절만 줄여 안에서 밀게 하고(이름·닫기는 늘 보이게), 그다음 지도를 옮긴다.
 function fitPopupAboveSheet(map, popup) {
   const EDGE = 8 // px — 가시영역 끝과의 여백
-  const MIN_BODY = 40 // px — 가로로 눕힌 폰처럼 자리가 모자라도 글 두 줄은 남긴다
+  const MIN_BODY = 40 // px — 화면이 아주 낮아 자리가 모자라도 글 두 줄은 남긴다
   const { clientWidth, clientHeight } = map.getContainer()
   const area = {
     left: EDGE, top: EDGE, right: clientWidth - EDGE,
-    bottom: clientHeight - Math.round(window.innerHeight * JOURNEY_SHEET_VH / 100) - EDGE,
+    bottom: clientHeight - journeySheetHeight(window.innerWidth, window.innerHeight) - EDGE,
   }
   const el = popup.getElement()
   const body = el.querySelector('[data-pm-body]')
@@ -104,14 +104,14 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
     collapseSpider()
     const coords = e.features[0].geometry.coordinates.slice()
     if (popupRef.current) popupRef.current.remove()
-    const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
-    const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, maxWidth: '240px', offset: PM_POPUP_OFFSET, ...(isMobile ? { anchor: 'bottom' } : {}) })
+    const fit = window.innerWidth <= MOBILE_BREAKPOINT || isShortScreen(window.innerWidth, window.innerHeight)
+    const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, maxWidth: '240px', offset: PM_POPUP_OFFSET, ...(fit ? { anchor: 'bottom' } : {}) })
       .setLngLat(coords)
       .setHTML(parableMiraclePopupHTML(e.features[0].properties))
       .addTo(map)
     popupRef.current = popup
     wirePlaceLink(popup, onOpenPlace)
-    if (isMobile) fitPopupAboveSheet(map, popup)
+    if (fit) fitPopupAboveSheet(map, popup)
   })
 
   map.on('mouseenter', 'pm-circle', () => { map.getCanvas().style.cursor = 'pointer' })
@@ -189,7 +189,9 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
     if (hitsPm(e)) return
     const [feature] = e.features
     const zoom = await map.getSource('places-source').getClusterExpansionZoom(feature.properties.cluster_id)
-    if (zoom != null) map.easeTo({ center: feature.geometry.coordinates, zoom, duration: 400 })
+    if (zoom == null) return
+    const goal = { center: feature.geometry.coordinates, zoom, duration: 400 }
+    map.easeTo(goal, { goal }) // goal은 MapView framingRef 참조
   })
 
   map.on('mouseenter', 'places-cluster', () => {

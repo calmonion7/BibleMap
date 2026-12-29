@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { apiGet } from './api'
-import { MOBILE_BREAKPOINT, SHEET_VH, JOURNEY_SHEET_VH } from './constants'
-import { coreBounds, placesToGeoJSON, buildJourneyLineGeoJSON, buildJourneyStopsGeoJSON, journeyStopGroups, buildParablesMiraclesGeoJSON } from './mapGeo'
+import { MOBILE_BREAKPOINT, SHEET_VH } from './constants'
+import { coreBounds, placesToGeoJSON, buildJourneyLineGeoJSON, buildJourneyStopsGeoJSON, journeyStopGroups, buildParablesMiraclesGeoJSON, isShortScreen, journeySheetHeight } from './mapGeo'
 import { EMPTY_GEOJSON, registerEventHandlers, setupMapSources } from './mapLayers'
 import { createRingController } from './mapRingController'
 import { PM_TYPE_COLOR } from './theme'
@@ -14,6 +14,7 @@ const PM_FILTERS = [['all', '전체'], ['parable', '비유'], ['miracle', '기�
 // fitBounds 패딩 합이 컨테이너 실효 크기를 넘으면 maplibre가 bounds를 못 맞춰 줌을 최소로
 // 클램프한다(모바일에서 지도가 성지 대신 세계축소 뷰로 튀던 선재 버그, task#251). 각 축 패딩 합을
 // 컨테이너 크기의 60% 이내로 제한해 최소 40% 가시영역을 남긴다. 데스크톱(큰 컨테이너)에선 무변화.
+// maplibre는 지도 자신의 padding(setCover)을 따로 더하므로 그만큼 뺀다(음수여도 합은 맞다).
 function clampPadding(map, padding) {
   const c = map.getContainer()
   const w = c.clientWidth, h = c.clientHeight
@@ -29,26 +30,36 @@ function clampPadding(map, padding) {
   }
   const [top, bottom] = capAxis(p.top, p.bottom, h)
   const [left, right] = capAxis(p.left, p.right, w)
-  return { top, bottom, left, right }
+  return { top, bottom: bottom - map.getPadding().bottom, left, right }
 }
 
-// 전체 맞춤. 정차지 이동(easeTo)과 어느 쪽이 먼저 오든 서로를 지우지 않게, 가운데는 고른 정차지가
-// 정하고 배율은 전체 맞춤이 정한다. framing.stop = 고른 정차지의 카메라, framing.zoom = 아직 닿지 않은 맞춤 배율.
+// 여정 목록이 지도 아래를 덮은 높이를 지도의 padding으로 알린다. 지도가 덮이지 않은 곳의 한가운데를 스스로 지키므로,
+// 카메라를 옮기는 쪽은 목록을 몰라도 된다. padding은 여기서만 바꾼다.
+// 바꾸면 진행 중인 움직임이 끊기므로 그 목표까지 함께 보내고, 같은 높이면 끊지 않게 그만둔다.
+function setCover(map, framing, playing) {
+  const bottom = journeySheetHeight(window.innerWidth, window.innerHeight, playing)
+  if (map.getPadding().bottom === bottom) return
+  map.jumpTo({ ...framing.goal, padding: { top: 0, left: 0, right: 0, bottom } })
+}
+
+// 지도를 옮긴다. 움직임이 자기 목표(goal)를 들고 다녀, 도중에 끊는 쪽이 목표까지 보낸 뒤 이어 간다(framingRef 참조).
+function moveTo(map, goal) {
+  map.easeTo(goal, { goal })
+}
+
+function fitTo(map, bounds, options) {
+  map.fitBounds(bounds, options, { goal: map.cameraForBounds(bounds, options) })
+}
+
+// 전체 맞춤. 정차지 이동과 어느 쪽이 먼저 오든 서로를 지우지 않게, 가운데는 고른 정차지가
+// 정하고 배율은 전체 맞춤이 정한다.
 function fitAll(map, framing, bounds, options) {
+  if (!framing.stop) { fitTo(map, bounds, options); return }
   const zoom = map.cameraForBounds(bounds, options)?.zoom
-  if (zoom == null) return
-  if (framing.stop) map.easeTo({ ...framing.stop, zoom })
-  else map.fitBounds(bounds, options)
-  holdZoom(map, framing, zoom)
+  if (zoom != null) moveTo(map, { ...framing.stop, zoom })
 }
 
-// 움직임이 끝날 때까지만 목표 배율을 기억한다. 도중에 정차지를 고르면 그 이동이 이어받는다.
-function holdZoom(map, framing, zoom) {
-  framing.zoom = zoom
-  map.once('moveend', () => { framing.zoom = null })
-}
-
-export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null }) {
+export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null, listBeside = true, shortPhone = false }) {
   const mapContainer = useRef(null)
   const mapRef = useRef(null)
   const popupRef = useRef(null)
@@ -59,7 +70,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 사건 링 펼침 제어 — selection effect가 자동 펼침을 위해 공유한다.
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
-  const framingRef = useRef({ stop: null, zoom: null }) // fitAll 참조
+  // stop = 고른 정차지의 카메라, goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
+  const framingRef = useRef({ stop: null, goal: null })
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
   const [noLocation, setNoLocation] = useState(false) // 선택 노드의 /places가 빈 배열일 때 안내
@@ -101,6 +113,10 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       },
     })
 
+    // 목표는 여기서만 적고 지운다. 끊긴 움직임도 moveend를 내므로, 이어 가려면 새로 움직이기 전에 읽는다.
+    map.on('movestart', (e) => { framingRef.current.goal = e.goal ?? null })
+    map.on('moveend', () => { framingRef.current.goal = null })
+
     const ring = createRingController(map, { expandedPlaceRef, setError })
     expandPlaceRef.current = ring.expandPlace
 
@@ -119,12 +135,24 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (popupRef.current) { popupRef.current.remove(); popupRef.current = null }
       expandPlaceRef.current = null
       expandedPlaceRef.current = null
-      framingRef.current = { stop: null, zoom: null }
+      framingRef.current = { stop: null, goal: null }
       mapRef.current = null
       setMapLoaded(false)
       map.remove()
     }
   }, [onSelectNode, onStopSelect])
+
+  // 폰을 돌리거나 재생을 켜고 끄면 여정 목록의 자리(왼쪽·아래·없음)와 덮는 높이가 바뀐다. 이동은 시작할 때의 지도 크기로
+  // 가운데를 정하고 전체 맞춤은 padding을 읽으므로, 카메라를 옮기는 아래 effect들보다 먼저 새 크기와 덮인 높이를 알린다.
+  // shortPhone은 재생 중에 돌린 것을 알려 준다(재생 중에는 세우든 눕히든 listBeside가 false다).
+  const isPlayback = playbackIdx != null
+  useEffect(() => {
+    if (!mapLoaded) return
+    const map = mapRef.current
+    if (!map) return
+    map.resize()
+    setCover(map, framingRef.current, isPlayback)
+  }, [mapLoaded, isPlayback, listBeside, shortPhone])
 
   useEffect(() => {
     if (!mapLoaded) return
@@ -198,10 +226,10 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           const padding = isMobile
             ? { top: 100, bottom: sheet + 120, left: 90, right: 120 }
             : 140
-          map.fitBounds(bounds, { padding: clampPadding(map, padding), maxZoom: 7, duration: 600 })
+          fitTo(map, bounds, { padding: clampPadding(map, padding), maxZoom: 7, duration: 600 })
         } else if (!primary) {
-          // 인물/집단 — 전체 장소를 한눈에. 모바일은 하단 시트/상단 네비만큼 패딩.
-          const padding = isMobile
+          // 인물/집단 — 전체 장소를 한눈에. 모바일은 하단 시트/상단 네비만큼 패딩. 낮은 화면은 목록이 왼쪽이라 데스크톱과 같다.
+          const padding = isMobile && !isShortScreen(window.innerWidth, window.innerHeight)
             ? { top: 70, bottom: sheet + 20, left: 40, right: 40 }
             : 80
           // outlier(원거리 장소)는 프레이밍에서 제외 — 근접 무리가 뭉치지 않게(마커는 그대로 렌더).
@@ -239,9 +267,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           (b, s) => b.extend([s.lng, s.lat]),
           new maplibregl.LngLatBounds([coord[0].lng, coord[0].lat], [coord[0].lng, coord[0].lat]),
         )
-        const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
-        const sheet = Math.round(window.innerHeight * (JOURNEY_SHEET_VH / 100))
-        const padding = isMobile ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
+        const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
+        const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
         framingRef.current.stop = null // 앞 여정에서 고른 것 — 지금 고른 것은 뒤의 정차지 effect가 옮긴다
         fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
       }
@@ -259,7 +286,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.getSource('journey-line-source').setData(buildJourneyLineGeoJSON(lineStops))
   }, [playbackIdx, mapLoaded, journeyStops])
 
-  // 활성 정차지 강조 + 카메라 이동 (activeStopIdx prop 변경 시)
+  // 활성 정차지 강조 + 카메라 이동 (activeStopIdx prop 변경 시, 재생을 켜고 끌 때, 여정 목록의 자리가 바뀔 때)
   useEffect(() => {
     if (!mapLoaded) return
     const map = mapRef.current
@@ -282,23 +309,14 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       type: 'FeatureCollection',
       features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [g.lng, g.lat] }, properties: { seqLabel: g.seqLabel } }],
     })
-    // 모바일: 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 지도 하단을 덮으므로 정차지를 시트 위 가시영역 중앙으로 올린다.
-    // offset[1] 음수 = 대상 좌표가 컨테이너 중앙보다 시트 높이의 절반만큼 위에 오도록 카메라를 내림.
-    const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
-    // offset 키를 undefined로 명시하면 maplibre easeTo의 기본값(Point 0,0) 병합이 깨져
-    // Point.convert(undefined)가 던지고 React 루트가 언마운트된다 — 모바일일 때만 키를 싣는다.
-    const offset = isMobile ? [0, -Math.round(window.innerHeight * JOURNEY_SHEET_VH / 100) / 2] : null
+    // 재생 중 창 높이만 바뀐 경우(주소창이 접히는 등)는 여기서 따라잡는다
+    setCover(map, framing, isPlayback)
     // prefers-reduced-motion: 카메라 즉시 점프(ADR-0024 — 재생·수동 이동 공통)
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    framing.stop = { center: [g.lng, g.lat], ...(offset ? { offset } : {}), duration: reduceMotion ? 0 : 400 }
-    const { zoom } = framing // easeTo가 앞 움직임을 끝내며 비우므로 먼저 읽는다
-    if (zoom == null) {
-      map.easeTo(framing.stop)
-    } else {
-      map.easeTo({ ...framing.stop, zoom })
-      holdZoom(map, framing, zoom)
-    }
-  }, [activeStopIdx, mapLoaded, journeyStops])
+    framing.stop = { center: [g.lng, g.lat], duration: reduceMotion ? 0 : 400 }
+    // 아직 닿지 않은 맞춤이 있으면 그 배율을 이어받는다
+    moveTo(map, { ...framing.stop, zoom: framing.goal?.zoom ?? map.getZoom() })
+  }, [activeStopIdx, mapLoaded, journeyStops, isPlayback, listBeside])
 
   // 비유·기적 소스 데이터(task#249) — 인물/투어 선택과 무관하게 fetch 결과가 오면 1회 반영.
   useEffect(() => {
@@ -357,28 +375,31 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
             border: '1px solid var(--line)', cursor: 'pointer', fontSize: 12, fontWeight: 600, font: 'inherit',
             boxShadow: 'var(--shadow-1)',
           }}>✨ 비유·기적</button>
-          {pmVisible && (
-            <div style={{ display: 'flex', gap: 4, background: 'var(--bg-1)', border: '1px solid var(--line)', borderRadius: 999, padding: 4, boxShadow: 'var(--shadow-1)' }}>
-              {PM_FILTERS.map(([key, label]) => (
-                <button key={key} onClick={() => setPmFilter(key)} style={{
-                  padding: '4px 10px', borderRadius: 999, border: 'none', cursor: 'pointer', font: 'inherit', fontSize: 11.5,
-                  background: pmFilter === key ? 'var(--ink)' : 'transparent',
-                  color: pmFilter === key ? 'var(--bg-1)' : 'var(--ink-dim)',
-                  fontWeight: pmFilter === key ? 700 : 500,
-                }}>{label}</button>
-              ))}
-            </div>
-          )}
-          {/* 지도↔연표 커버리지 간극 명시화(task#251) — 장소 없는 "가르침" 비유는 지도에 못 얹으므로 연표로 안내. */}
-          {pmVisible && pmNoLocCount > 0 && (
-            <div style={{
-              maxWidth: 220, fontSize: 11, lineHeight: 1.4, color: 'var(--ink-dim)',
-              background: 'var(--bg-1)', border: '1px solid var(--line)', borderRadius: 8,
-              padding: '6px 10px', boxShadow: 'var(--shadow-1)',
-            }}>
-              위치 없는 비유 {pmNoLocCount}건은 연표에서 확인
-            </div>
-          )}
+          {/* 눕힌 폰은 지도가 좁고 낮아 세로로 쌓으면 한가운데의 고른 장소를 덮는다 — 종류 단추와 안내를 둘째 줄에 나란히 둔다. */}
+          <div style={{ display: shortPhone ? 'flex' : 'contents', alignItems: 'flex-start', gap: 6 }}>
+            {pmVisible && (
+              <div style={{ display: 'flex', flexShrink: 0, gap: 4, background: 'var(--bg-1)', border: '1px solid var(--line)', borderRadius: 999, padding: 4, boxShadow: 'var(--shadow-1)' }}>
+                {PM_FILTERS.map(([key, label]) => (
+                  <button key={key} onClick={() => setPmFilter(key)} style={{
+                    padding: '4px 10px', borderRadius: 999, border: 'none', cursor: 'pointer', font: 'inherit', fontSize: 11.5,
+                    background: pmFilter === key ? 'var(--ink)' : 'transparent',
+                    color: pmFilter === key ? 'var(--bg-1)' : 'var(--ink-dim)',
+                    fontWeight: pmFilter === key ? 700 : 500,
+                  }}>{label}</button>
+                ))}
+              </div>
+            )}
+            {/* 지도↔연표 커버리지 간극 명시화(task#251) — 장소 없는 "가르침" 비유는 지도에 못 얹으므로 연표로 안내. */}
+            {pmVisible && pmNoLocCount > 0 && (
+              <div style={{
+                maxWidth: shortPhone ? 130 : 220, fontSize: 11, lineHeight: 1.4, color: 'var(--ink-dim)',
+                background: 'var(--bg-1)', border: '1px solid var(--line)', borderRadius: 8,
+                padding: '6px 10px', boxShadow: 'var(--shadow-1)',
+              }}>
+                위치 없는 비유 {pmNoLocCount}건은 연표에서 확인
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

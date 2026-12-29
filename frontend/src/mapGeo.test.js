@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   coreBounds, ringLabels, ringPositions, easeOutCubic, placesToGeoJSON,
   buildEventGeoJSON, buildJourneyLineGeoJSON, journeyStopGroups,
-  buildJourneyStopsGeoJSON, buildParablesMiraclesGeoJSON, buildSpiderGeoJSON, popupPan,
+  buildJourneyStopsGeoJSON, buildParablesMiraclesGeoJSON, buildSpiderGeoJSON, popupPan, isShortScreen, journeySheetHeight,
 } from './mapGeo'
 
 const place = (id, lng, lat, extra = {}) => ({ id, lng, lat, nameKo: id, isPrimary: false, ...extra })
@@ -307,5 +307,31 @@ describe('popupPan — 표시 위에 뜬 창을 보이는 영역 안으로', () 
 
   it('영역보다 큰 창은 위 끝을 맞춘다 (이름·닫기가 먼저 보이게)', () => {
     expect(popupPan({ x: 180, y: 300 }, { width: 240, height: 290 }, area)).toEqual([0, 10])
+  })
+})
+
+describe('isShortScreen — 폭 560px 이상이고 높이 500px 이하인 낮은 화면', () => {
+  it('경계값', () => {
+    expect(isShortScreen(560, 500)).toBe(true)
+    expect(isShortScreen(559, 500)).toBe(false) // 세운 폰에서 자판이 올라와도 걸리지 않는다
+    expect(isShortScreen(560, 501)).toBe(false)
+  })
+})
+
+describe('journeySheetHeight — 여정 목록이 지도 아래를 덮는 높이', () => {
+  it('세운 폰은 화면 높이의 42%', () => {
+    expect(journeySheetHeight(360, 640)).toBe(269)
+    expect(journeySheetHeight(390, 844)).toBe(354)
+    expect(journeySheetHeight(360, 300)).toBe(126) // 낮아도 좁으면 목록은 아래에 있다
+  })
+
+  it('눕힌 폰은 목록이 왼쪽이라 0, 재생 중에는 지금처럼 42%', () => {
+    expect(journeySheetHeight(640, 360)).toBe(0)
+    expect(journeySheetHeight(640, 360, true)).toBe(151)
+  })
+
+  it('폭이 모바일 기준을 넘으면 0', () => {
+    expect(journeySheetHeight(844, 390)).toBe(0)
+    expect(journeySheetHeight(1280, 820)).toBe(0)
   })
 })

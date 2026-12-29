@@ -2,21 +2,28 @@
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
 import { drive, walkJourney } from "./lib.mjs";
 
-/** 예수의 지도에서 비유·기적을 켜고, 목록에서 고른 가버나움(비유·기적과 장소, 여정 번호가 겹친 곳)을 누른다. 안내 창이 멈춘 뒤 창마다의 글과 자리를 돌려준다 */
-async function tapOverlap(page, ok, where, { phone = false } = {}) {
-  const canvas = page.locator("canvas.maplibregl-canvas"), popups = page.locator(".maplibregl-popup");
-  await page.locator('[data-open-place="authored-place-capernaum"]').first().locator("xpath=../..").click({ position: { x: 5, y: 5 } });
-  // 두 번 이어서 손가락 모양이어야 누른다. 지나가는 표시가 아니라 멈춘 지도의 표시를 누르려는 것이다
+/** 고른 장소의 표시가 보이는 지도 가운데에 멈춰 있는지 본다. sheet 는 지도 아래쪽을 덮은 것의 높이로, 고른 장소는 그 절반만큼 위에 온다 */
+async function stopAtCenter(page, sheet = 0) {
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  // 두 번 이어서 손가락 모양이어야 한다. 지나가는 표시가 아니라 멈춘 지도의 표시를 보려는 것이다
   let hand = 0, x = 0, y = 0;
   for (let i = 0; i < 60 && hand < 2; i++) {
     await page.waitForTimeout(500);
     const box = await canvas.boundingBox();
-    // 폰은 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮어, 고른 장소가 그 절반만큼 위에 온다
-    x = box.x + box.width / 2; y = box.y + box.height / 2 - (phone ? (page.viewportSize().height * 0.42) / 2 : 0);
+    x = box.x + box.width / 2; y = box.y + box.height / 2 - sheet / 2;
     await page.mouse.move(x + 60, y + 60); await page.mouse.move(x, y);
     hand = (await canvas.evaluate((c) => c.style.cursor === "pointer")) ? hand + 1 : 0;
   }
-  ok(`${where}: 가버나움의 표시가 보이는 지도 가운데에 있다`, hand === 2);
+  return { found: hand === 2, x, y };
+}
+
+/** 예수의 지도에서 비유·기적을 켜고, 목록에서 고른 가버나움(비유·기적과 장소, 여정 번호가 겹친 곳)을 누른다. 안내 창이 멈춘 뒤 창마다의 글과 자리를 돌려준다 */
+async function tapOverlap(page, ok, where, { phone = false } = {}) {
+  const popups = page.locator(".maplibregl-popup");
+  await page.locator('[data-open-place="authored-place-capernaum"]').first().locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+  // 세운 폰은 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮는다
+  const { found, x, y } = await stopAtCenter(page, phone ? page.viewportSize().height * 0.42 : 0);
+  ok(`${where}: 가버나움의 표시가 보이는 지도 가운데에 있다`, found);
   await page.mouse.click(x, y);
   await popups.first().waitFor();
   const read = () => popups.evaluateAll((els) => els.map((e) => { const { top, bottom, left, right } = e.getBoundingClientRect(); return { text: e.innerText, top, bottom, left, right }; }));
@@ -105,21 +112,198 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   ok("폰에서 여정 목록이 지도 아래에 나온다", (await page.locator("canvas.maplibregl-canvas").isVisible()) && (await page.locator("[data-open-place]").count()) > 5);
   await snap("9-phone");
 
+  // 폰을 돌리면 여정 목록은 지도 왼쪽(눕힘)과 아래(세움)를 오가고, 재생 중에는 없다. 그동안 지도는 새로 만들어지지 않는다
+  page = await open("#/tour/gospel-of-jesus", { phone: true });
+  const lists = page.getByText(/^사건 \d+개 · 📖/), canvas = page.locator("canvas.maplibregl-canvas");
+  await lists.waitFor();
+  await canvas.evaluate((c) => { c.dataset.first = "yes"; });
+  // 돌리는 순간 목록이 새로 그려진다. 세고 나서 따로 재면 사라진 목록을 재므로, 붙어 있는 것만 한 번에 세고 잰다
+  const listAt = () => lists.evaluateAll((els) => {
+    const here = els.filter((el) => el.isConnected);
+    if (here.length !== 1) return `목록 ${here.length}개`;
+    const list = here[0].parentElement.parentElement.parentElement.parentElement.getBoundingClientRect(), map = document.querySelector("canvas.maplibregl-canvas").getBoundingClientRect();
+    return list.right <= map.x ? "왼쪽" : list.x === map.x && list.y > map.y ? "아래" : `목록 ${JSON.stringify(list)} · 지도 ${JSON.stringify(map)}`;
+  });
+  const becomes = async (what, want) => {
+    for (let i = 0; i < 20 && (await listAt()) !== want; i++) await page.waitForTimeout(250);
+    ok(what, (await listAt()) === want, await listAt());
+  };
+  await page.setViewportSize({ width: 640, height: 360 });
+  await becomes("폰을 눕히면 여정 목록 하나가 지도 왼쪽에 있다", "왼쪽");
+  await snap("9-phone-landscape");
+  await page.locator("[data-open-place]").nth(3).locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+  ok("눕힌 폰에서 고른 장소가 지도 한가운데에 있다", (await stopAtCenter(page)).found);
+  await page.getByRole("button", { name: "투어 재생" }).click();
+  await becomes("눕힌 폰에서 투어를 재생하는 동안에는 여정 목록이 없다", "목록 0개");
+  await page.getByRole("button", { name: "재생 종료" }).click();
+  await becomes("눕힌 폰에서 재생을 끝내면 여정 목록 하나가 지도 왼쪽에 다시 있다", "왼쪽");
+  // 목록이 다시 나타나 지도 폭이 바뀐다. 그때 움직인 지도도 바뀐 폭의 가운데에 맞아야 한다
+  ok("눕힌 폰에서 재생을 끝내면 앞서 고른 장소가 다시 지도 한가운데에 있다", (await stopAtCenter(page)).found);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await becomes("폰을 다시 세우면 여정 목록 하나가 지도 아래에 있다", "아래");
+  // 여정 목록이 옮겨 가면 고른 장소도 바뀐 「보이는 지도」의 가운데로 따라온다. 폭 768px 를 넘는 폰은 다른 기준으로 목록이 옮겨 가므로 따로 본다
+  ok("폰을 다시 세우면 앞서 고른 장소가 여정 목록 위쪽 지도의 가운데에 있다", (await stopAtCenter(page, 844 * 0.42)).found);
+  for (const [width, height] of [[844, 390], [390, 844], [640, 360], [360, 640]]) {
+    const landscape = width > height;
+    await page.setViewportSize({ width, height });
+    await becomes(`폰을 ${width}×${height} 로 돌리면 여정 목록 하나가 지도 ${landscape ? "왼쪽" : "아래"}에 있다`, landscape ? "왼쪽" : "아래");
+    ok(`폰을 ${width}×${height} 로 돌려도 고른 장소가 보이는 지도의 가운데에 있다`, (await stopAtCenter(page, landscape ? 0 : height * 0.42)).found);
+  }
+  await snap("9-phone-turned");
+  ok("폰을 돌리고 재생해도 지도가 새로 만들어지지 않는다", (await canvas.getAttribute("data-first")) === "yes");
+
+  // 눕힌 폰은 지도 폭이 좁다. 지도 위의 두 단추가 서로 덮지 않는다
+  const buttonsApart = async ([width, height]) => {
+    const page = await open("#/tour/gospel-of-jesus", { phone: true });
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    const pm = await page.getByRole("button", { name: "비유·기적" }).boundingBox(), play = await page.getByRole("button", { name: "투어 재생" }).boundingBox(), map = await page.locator("canvas.maplibregl-canvas").boundingBox();
+    ok(`폰 ${width}×${height}: 「투어 재생」이 「비유·기적」을 덮지 않고 지도 안에 있다`, pm.x + pm.width <= play.x && play.x + play.width <= map.x + map.width, `비유·기적 오른쪽 끝 ${pm.x + pm.width} · 투어 재생 ${play.x}~${play.x + play.width} · 지도 오른쪽 끝 ${map.x + map.width}`);
+    await snap(`9-phone-buttons-${width}`, page);
+  };
+
+  // 장소를 고르지 않은 전체 보기도 폰을 세우면 보이는 지도의 가운데를 지킨다. 눕혔을 때 표시가 있던 자리가 세운 뒤에도 같은 자리인지 본다
+  const wholeViewTurns = async () => {
+    const page = await open("#/tour/gospel-of-jesus", { phone: true });
+    await page.setViewportSize({ width: 640, height: 360 });
+    await page.reload();
+    const canvas = page.locator("canvas.maplibregl-canvas"), list = page.getByText(/^사건 \d+개 · 📖/);
+    /** 보이는 지도의 가운데에서 [dx, dy] 만큼 떨어진 자리들 가운데 표시가 있는 곳 */
+    const marksAt = async (points, sheet) => {
+      const box = await canvas.boundingBox(), hits = [];
+      for (const [dx, dy] of points) {
+        await page.mouse.move(box.x + 5, 5); await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 - sheet / 2 + dy);
+        if (await canvas.evaluate((c) => c.style.cursor === "pointer")) hits.push([dx, dy]);
+      }
+      return hits;
+    };
+    const grid = [];
+    for (let dx = -120; dx <= 120; dx += 8) for (let dy = -64; dy <= 64; dy += 8) grid.push([dx, dy]);
+    await list.waitFor();
+    await page.waitForTimeout(2000); // 전체 맞춤이 멈출 때까지
+    const hits = await marksAt(grid, 0), has = (x, y) => hits.some(([a, b]) => a === x && b === y);
+    // 표시의 가장자리는 1px 에도 갈리므로 사방이 다 표시인 안쪽만 견준다
+    const inner = hits.filter(([x, y]) => has(x - 8, y) && has(x + 8, y) && has(x, y - 8) && has(x, y + 8));
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.waitForTimeout(1500); // 목록이 아래로 옮겨 가고 지도가 멈출 때까지
+    const kept = await marksAt(inner, 640 * 0.42);
+    ok("장소를 고르지 않고 폰을 세워도 눕혔을 때 가운데 있던 표시들이 여정 목록 위에 그대로 있다", inner.length > 3 && kept.length === inner.length, `눕혔을 때 ${inner.length}곳 · 세운 뒤 ${kept.length}곳`);
+    await snap("9-phone-turned-all", page);
+  };
+
+  // 지도가 움직이는 도중에 목록 자리가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
+  const whileMoving = async (what, shot, { start, change, sheet = 0 }) => {
+    const page = await open("#/tour/gospel-of-jesus", { phone: true });
+    await page.addInitScript(() => {
+      const real = performance.now.bind(performance);
+      let speed = 1, at = 0, from = 0;
+      performance.now = () => at + (real() - from) * speed;
+      window.clockSpeed = (to) => { at = performance.now(); from = real(); speed = to; };
+    });
+    const clock = (speed) => page.evaluate((to) => window.clockSpeed(to), speed);
+    /** 보이는 지도의 가운데에서 가로 ±160, 세로 ±110 안에 표시가 있는 자리들. 점이 많아 마우스를 옮기지 않고 지도에 바로 알린다 */
+    const marks = (covered = 0) => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
+      const box = c.getBoundingClientRect(), hits = [];
+      const move = (clientX, clientY) => c.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
+      for (let dx = -160; dx <= 160; dx += 4) for (let dy = -110; dy <= 110; dy += 4) {
+        move(box.x + 1, box.y + 1); move(box.x + box.width / 2 + dx, box.y + (box.height - covered) / 2 + dy);
+        if (c.style.cursor === "pointer") hits.push(`${dx},${dy}`);
+      }
+      return hits;
+    }, covered);
+    // 표시의 가장자리는 1px 에도 갈리므로 사방이 다 표시인 안쪽만 견준다
+    const inner = (hits) => hits.filter((h) => { const [x, y] = h.split(",").map(Number); return [[x - 4, y], [x + 4, y], [x, y - 4], [x, y + 4]].every((n) => hits.includes(n.join(","))); });
+    const kept = (want, got) => want.filter((h) => got.includes(h)).length;
+    /** 처음부터 해서 바꾸기 바로 전과 다 멈춘 뒤의 표시 자리를 돌려준다 */
+    const run = async (speed) => {
+      await page.setViewportSize({ width: 640, height: 360 });
+      await page.reload();
+      await page.getByRole("button", { name: "투어 재생" }).waitFor();
+      await page.waitForTimeout(2000); // 지도가 뜨고 첫 맞춤이 멈출 때까지
+      await start(page, () => clock(speed));
+      await page.waitForTimeout(1500);
+      const before = await marks();
+      await change(page);
+      await clock(1);
+      await page.waitForTimeout(2000);
+      return { before, after: await marks(sheet) };
+    };
+    const still = await run(1), moving = await run(0.03);
+    const stop = inner(still.before), want = inner(still.after);
+    ok(`${what}: 지도가 움직이는 도중에 했다`, stop.length > 3 && kept(stop, moving.before) < stop.length, `멈췄을 때 ${stop.length}곳 · 하기 바로 전 ${kept(stop, moving.before)}곳`);
+    ok(`${what}: 멈춘 뒤에 한 것과 표시 자리가 같다`, want.length > 3 && kept(want, moving.after) === want.length, `멈춘 뒤에 했을 때 ${want.length}곳 · 도중에 했을 때 ${kept(want, moving.after)}곳`);
+    await snap(shot, page);
+  };
+  const play = (page) => page.getByRole("button", { name: "투어 재생" }).click(), exit = (page) => page.getByRole("button", { name: "재생 종료" }).click();
+  // 다른 투어에 갔다가 돌아오면 전체 맞춤이 움직인다
+  const wholeView = async (page, slow) => {
+    const go = async (tour, title) => { await page.evaluate((to) => { location.hash = to; }, `#/tour/${tour}`); await page.getByText(title, { exact: true }).first().waitFor(); };
+    await go("creation-to-flood", "창조에서 홍수까지");
+    await page.waitForTimeout(1500);
+    await slow();
+    await go("gospel-of-jesus", "예수의 생애");
+  };
+  const moves = [
+    ["전체 맞춤 도중 폰을 세우기", "9-moving-turned", { start: wholeView, change: (page) => page.setViewportSize({ width: 360, height: 640 }), sheet: 640 * 0.42 }],
+    ["전체 맞춤 도중 투어를 재생하고 끝내기", "9-moving-play", { start: wholeView, change: async (page) => { await play(page); await exit(page); } }],
+    ["재생의 첫 장소로 가는 도중 끝내기", "9-moving-exit", { start: async (page, slow) => { await slow(); await play(page); }, change: exit }],
+  ];
+
+  // 장소를 고르지 않고 재생하다가 폰을 돌리고 끝낸다. 끝낸 뒤에는 고른 장소가 없어 다시 맞춰 주는 것이 없으므로, 마지막 장소가 그대로 보이는 지도의 가운데에 있어야 한다
+  // quick 은 첫 장소로 가는 도중에 돌리고, 다음 장소로 넘기지 않는다
+  const turnsWhilePlaying = async ([width, height], quick = false) => {
+    const page = await open("#/tour/gospel-of-jesus", { phone: true });
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await page.getByRole("button", { name: "투어 재생" }).waitFor();
+    await page.waitForTimeout(2000); // 지도가 뜨고 첫 맞춤이 멈출 때까지
+    await play(page);
+    await page.waitForTimeout(quick ? 80 : 1000);
+    await page.setViewportSize({ width: height, height: width });
+    await page.waitForTimeout(1000);
+    if (!quick) { await page.getByRole("button", { name: "다음 정차지" }).click(); await page.waitForTimeout(1000); }
+    await exit(page);
+    const { found } = await stopAtCenter(page, width > height ? width * 0.42 : 0);
+    ok(`폰 ${width}×${height}: 재생${quick ? "을 누르자마자" : "하다가"} ${height}×${width} 로 돌리고${quick ? "" : " 다음 장소로 넘긴 뒤"} 끝내면 그 장소가 보이는 지도의 가운데에 있다`, found);
+    await snap(`9-playing-turned-${width}x${height}${quick ? "-quick" : ""}`, page);
+  };
+  const turns = [[[360, 640]], [[640, 360]], [[360, 740]], [[390, 844]], [[360, 640], true], [[640, 360], true]];
+
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
-  await Promise.all([[360, 640], [390, 844], [360, 640, "모션 줄임"]].map(async ([width, height, reduced]) => {
+  // 눕힌 폰은 여정 목록이 지도 왼쪽에 있어, 고른 장소와 안내 창이 지도 전체를 기준으로 한다
+  await Promise.all([buttonsApart([568, 320]), buttonsApart([640, 360]), wholeViewTurns(), ...moves.map((m) => whileMoving(...m)), ...turns.map((t) => turnsWhilePlaying(...t)), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
+    const landscape = width > height;
     const where = `폰 ${width}×${height}${reduced ? ` ${reduced}` : ""}`, shot = `10-phone-overlap-${width}${reduced ? "-reduced" : ""}`;
     const page = await open("#/person/jesus", { phone: true });
     await page.setViewportSize({ width, height });
+    // 뜨자마자 크기를 바꾸면 앱이 아직 듣기 전이라 좁은 배치로 남는다. 눕힌 크기는 그 크기로 다시 연다
+    if (landscape) await page.reload();
     if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
     const title = page.getByText("예수의 여정", { exact: true });
     await title.waitFor();
     await page.getByRole("button", { name: "비유·기적" }).click();
     await page.getByText(/위치 없는 비유 \d+건/).waitFor();
-    const popups = await tapOverlap(page, ok, where, { phone: true });
+    if (landscape) {
+      const canvas = await page.locator("canvas.maplibregl-canvas").boundingBox(), side = await title.locator("xpath=../../../..").boundingBox();
+      ok(`${where}: 여정 목록이 지도 왼쪽에 있다`, side.x + side.width <= canvas.x, `목록 오른쪽 끝 ${side.x + side.width} · 지도 왼쪽 끝 ${canvas.x}`);
+      // 고른 장소는 지도 한가운데에 온다. 왼쪽 위의 안내가 그 표시를 덮지 않는다
+      const note = await page.getByText(/위치 없는 비유 \d+건/).boundingBox(), middle = canvas.y + canvas.height / 2;
+      ok(`${where}: 위치 없는 비유 안내가 지도 한가운데보다 13px 넘게 위에, 지도 안에 있다`, note.y + note.height <= middle - 13 && note.x >= canvas.x && note.x + note.width <= canvas.x + canvas.width, `안내 아래 끝 ${note.y + note.height} · 지도 한가운데 ${middle}`);
+    }
+    const popups = await tapOverlap(page, ok, where, { phone: !landscape });
     const map = await page.locator("canvas.maplibregl-canvas").boundingBox(), list = await title.locator("xpath=../../../..").boundingBox();
-    ok(`${where}: 안내 창이 여정 목록 위쪽의 지도 안에 다 들어온다`, popups.length > 0 && popups.every((p) => p.bottom <= list.y && p.top >= map.y && p.left >= map.x && p.right <= map.x + map.width),
-      `지도 위 끝 ${map.y} · 목록 위 끝 ${list.y} · 창 ${popups.map((p) => `위 ${p.top} 아래 ${p.bottom} 왼쪽 ${p.left} 오른쪽 ${p.right}`).join(" / ")}`);
+    const inMap = (r) => r.top >= map.y && r.bottom <= map.y + map.height && r.left >= map.x && r.right <= map.x + map.width;
+    const spots = popups.map((p) => `위 ${p.top} 아래 ${p.bottom} 왼쪽 ${p.left} 오른쪽 ${p.right}`).join(" / ");
+    if (landscape) {
+      ok(`${where}: 안내 창이 지도 안에 다 들어온다`, popups.length > 0 && popups.every(inMap), `지도 위 ${map.y} 아래 ${map.y + map.height} 왼쪽 ${map.x} 오른쪽 ${map.x + map.width} · 창 ${spots}`);
+      // 글을 밀기 전에 설명이 두 줄 넘게 지도 안에 보인다
+      const body = await page.locator(".maplibregl-popup [data-pm-body]").first().evaluate((el) => { const { top, bottom, left, right, height } = el.getBoundingClientRect(); return { top, bottom, left, right, height }; });
+      ok(`${where}: 밀기 전에도 설명이 40px 넘게 지도 안에 보인다`, body.height >= 40 && inMap(body), `설명 높이 ${body.height} 위 ${body.top} 아래 ${body.bottom} · 지도 아래 끝 ${map.y + map.height}`);
+    } else {
+      ok(`${where}: 안내 창이 여정 목록 위쪽의 지도 안에 다 들어온다`, popups.length > 0 && popups.every((p) => p.bottom <= list.y && p.top >= map.y && p.left >= map.x && p.right <= map.x + map.width),
+        `지도 위 끝 ${map.y} · 목록 위 끝 ${list.y} · 창 ${spots}`);
+    }
     await snap(shot, page);
     // 글을 끝까지 민 뒤에도 이름·단추·닫기가 그 자리에 있고 다른 것에 가리지 않는다
     const shown = await page.locator(".maplibregl-popup").first().evaluate((popup) => {
@@ -133,5 +317,5 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     });
     ok(`${where}: 글을 끝까지 밀어도 창의 이름·장소·닫기가 가리지 않는다`, shown.hidden.length === 0 && Math.abs(shown.left) <= 1, `가린 것: ${shown.hidden.join(" / ")} · 남은 글 ${shown.left}px`);
     await snap(`${shot}-end`, page);
-  }));
+  })]);
 });
