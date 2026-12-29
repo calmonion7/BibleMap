@@ -14,6 +14,7 @@ const PM_FILTERS = [['all', '전체'], ['parable', '비유'], ['miracle', '기�
 // fitBounds 패딩 합이 컨테이너 실효 크기를 넘으면 maplibre가 bounds를 못 맞춰 줌을 최소로
 // 클램프한다(모바일에서 지도가 성지 대신 세계축소 뷰로 튀던 선재 버그, task#251). 각 축 패딩 합을
 // 컨테이너 크기의 60% 이내로 제한해 최소 40% 가시영역을 남긴다. 데스크톱(큰 컨테이너)에선 무변화.
+// maplibre는 지도 자신의 padding(setCover)을 따로 더하므로 그만큼 뺀다(음수여도 합은 맞다).
 function clampPadding(map, padding) {
   const c = map.getContainer()
   const w = c.clientWidth, h = c.clientHeight
@@ -29,7 +30,16 @@ function clampPadding(map, padding) {
   }
   const [top, bottom] = capAxis(p.top, p.bottom, h)
   const [left, right] = capAxis(p.left, p.right, w)
-  return { top, bottom, left, right }
+  return { top, bottom: bottom - map.getPadding().bottom, left, right }
+}
+
+// 여정 목록이 지도 아래를 덮은 높이를 지도의 padding으로 알린다. 지도가 덮이지 않은 곳의 한가운데를 스스로 지키므로,
+// 카메라를 옮기는 쪽은 목록을 몰라도 된다. padding은 여기서만 바꾼다.
+// 바꾸면 진행 중인 움직임이 끊기므로 그 목표까지 함께 보내고, 같은 높이면 끊지 않게 그만둔다.
+function setCover(map, framing, playing) {
+  const bottom = journeySheetHeight(window.innerWidth, window.innerHeight, playing)
+  if (map.getPadding().bottom === bottom) return
+  map.jumpTo({ ...framing.goal, padding: { top: 0, left: 0, right: 0, bottom } })
 }
 
 // 지도를 옮긴다. 움직임이 자기 목표(goal)를 들고 다녀, 도중에 끊는 쪽이 목표까지 보낸 뒤 이어 간다(framingRef 참조).
@@ -62,7 +72,6 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
   // stop = 고른 정차지의 카메라, goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
   const framingRef = useRef({ stop: null, goal: null })
-  const sheetRef = useRef(null) // 지금 카메라가 맞춰져 있는, 여정 목록이 지도 아래를 덮는 높이
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
   const [noLocation, setNoLocation] = useState(false) // 선택 노드의 /places가 빈 배열일 때 안내
@@ -132,6 +141,18 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       map.remove()
     }
   }, [onSelectNode, onStopSelect])
+
+  // 폰을 돌리거나 재생을 켜고 끄면 여정 목록의 자리(왼쪽·아래·없음)와 덮는 높이가 바뀐다. 이동은 시작할 때의 지도 크기로
+  // 가운데를 정하고 전체 맞춤은 padding을 읽으므로, 카메라를 옮기는 아래 effect들보다 먼저 새 크기와 덮인 높이를 알린다.
+  // shortPhone은 재생 중에 돌린 것을 알려 준다(재생 중에는 세우든 눕히든 listBeside가 false다).
+  const isPlayback = playbackIdx != null
+  useEffect(() => {
+    if (!mapLoaded) return
+    const map = mapRef.current
+    if (!map) return
+    map.resize()
+    setCover(map, framingRef.current, isPlayback)
+  }, [mapLoaded, isPlayback, listBeside, shortPhone])
 
   useEffect(() => {
     if (!mapLoaded) return
@@ -265,25 +286,6 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.getSource('journey-line-source').setData(buildJourneyLineGeoJSON(lineStops))
   }, [playbackIdx, mapLoaded, journeyStops])
 
-  // 폰을 돌리거나 재생을 켜고 끄면 여정 목록의 자리(왼쪽·아래·없음)가 바뀐다. 이동은 시작할 때의 지도 크기로
-  // 가운데를 정하므로, 아래 정차지 이동보다 먼저 새 크기를 알린다. 지도는 상자의 한가운데만 지키므로,
-  // 목록이 덮는 높이가 달라진 만큼 옮겨 보이는 지도의 가운데를 지킨다(고른 정차지가 없는 전체 보기도).
-  // panBy는 진행 중인 움직임을 그 자리에서 끊으므로, 움직이는 중이면 그 목표까지 먼저 보낸다.
-  const isPlayback = playbackIdx != null
-  useEffect(() => {
-    if (!mapLoaded) { sheetRef.current = null; return }
-    const map = mapRef.current
-    if (!map) return
-    map.resize()
-    const sheet = journeySheetHeight(window.innerWidth, window.innerHeight, isPlayback)
-    const moved = sheet - (sheetRef.current ?? sheet)
-    sheetRef.current = sheet
-    if (!moved) return
-    const { goal } = framingRef.current
-    if (goal) moveTo(map, { ...goal, duration: 0 })
-    map.panBy([0, moved / 2], { duration: 0 })
-  }, [mapLoaded, isPlayback, listBeside])
-
   // 활성 정차지 강조 + 카메라 이동 (activeStopIdx prop 변경 시, 재생을 켜고 끌 때, 여정 목록의 자리가 바뀔 때)
   useEffect(() => {
     if (!mapLoaded) return
@@ -307,15 +309,11 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       type: 'FeatureCollection',
       features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [g.lng, g.lat] }, properties: { seqLabel: g.seqLabel } }],
     })
-    // 세운 폰: 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 지도 하단을 덮으므로 정차지를 시트 위 가시영역 중앙으로 올린다.
-    // offset[1] 음수 = 대상 좌표가 컨테이너 중앙보다 시트 높이의 절반만큼 위에 오도록 카메라를 내림.
-    const sheet = journeySheetHeight(window.innerWidth, window.innerHeight, isPlayback)
-    // offset 키를 undefined로 명시하면 maplibre easeTo의 기본값(Point 0,0) 병합이 깨져
-    // Point.convert(undefined)가 던지고 React 루트가 언마운트된다 — 시트가 덮을 때만 키를 싣는다.
-    const offset = sheet ? [0, -sheet / 2] : null
+    // 재생 중 창 높이만 바뀐 경우(주소창이 접히는 등)는 여기서 따라잡는다
+    setCover(map, framing, isPlayback)
     // prefers-reduced-motion: 카메라 즉시 점프(ADR-0024 — 재생·수동 이동 공통)
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    framing.stop = { center: [g.lng, g.lat], ...(offset ? { offset } : {}), duration: reduceMotion ? 0 : 400 }
+    framing.stop = { center: [g.lng, g.lat], duration: reduceMotion ? 0 : 400 }
     // 아직 닿지 않은 맞춤이 있으면 그 배율을 이어받는다
     moveTo(map, { ...framing.stop, zoom: framing.goal?.zoom ?? map.getZoom() })
   }, [activeStopIdx, mapLoaded, journeyStops, isPlayback, listBeside])

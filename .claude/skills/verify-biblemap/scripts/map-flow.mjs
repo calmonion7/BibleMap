@@ -249,10 +249,30 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     ["재생의 첫 장소로 가는 도중 끝내기", "9-moving-exit", { start: async (page, slow) => { await slow(); await play(page); }, change: exit }],
   ];
 
+  // 장소를 고르지 않고 재생하다가 폰을 돌리고 끝낸다. 끝낸 뒤에는 고른 장소가 없어 다시 맞춰 주는 것이 없으므로, 마지막 장소가 그대로 보이는 지도의 가운데에 있어야 한다
+  // quick 은 첫 장소로 가는 도중에 돌리고, 다음 장소로 넘기지 않는다
+  const turnsWhilePlaying = async ([width, height], quick = false) => {
+    const page = await open("#/tour/gospel-of-jesus", { phone: true });
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await page.getByRole("button", { name: "투어 재생" }).waitFor();
+    await page.waitForTimeout(2000); // 지도가 뜨고 첫 맞춤이 멈출 때까지
+    await play(page);
+    await page.waitForTimeout(quick ? 80 : 1000);
+    await page.setViewportSize({ width: height, height: width });
+    await page.waitForTimeout(1000);
+    if (!quick) { await page.getByRole("button", { name: "다음 정차지" }).click(); await page.waitForTimeout(1000); }
+    await exit(page);
+    const { found } = await stopAtCenter(page, width > height ? width * 0.42 : 0);
+    ok(`폰 ${width}×${height}: 재생${quick ? "을 누르자마자" : "하다가"} ${height}×${width} 로 돌리고${quick ? "" : " 다음 장소로 넘긴 뒤"} 끝내면 그 장소가 보이는 지도의 가운데에 있다`, found);
+    await snap(`9-playing-turned-${width}x${height}${quick ? "-quick" : ""}`, page);
+  };
+  const turns = [[[360, 640]], [[640, 360]], [[360, 740]], [[390, 844]], [[360, 640], true], [[640, 360], true]];
+
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
   // 눕힌 폰은 여정 목록이 지도 왼쪽에 있어, 고른 장소와 안내 창이 지도 전체를 기준으로 한다
-  await Promise.all([buttonsApart([568, 320]), buttonsApart([640, 360]), wholeViewTurns(), ...moves.map((m) => whileMoving(...m)), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
+  await Promise.all([buttonsApart([568, 320]), buttonsApart([640, 360]), wholeViewTurns(), ...moves.map((m) => whileMoving(...m)), ...turns.map((t) => turnsWhilePlaying(...t)), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
     const landscape = width > height;
     const where = `폰 ${width}×${height}${reduced ? ` ${reduced}` : ""}`, shot = `10-phone-overlap-${width}${reduced ? "-reduced" : ""}`;
     const page = await open("#/person/jesus", { phone: true });

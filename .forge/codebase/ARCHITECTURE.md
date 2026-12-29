@@ -199,7 +199,7 @@ mapped: 2026-10-24
 
 `MapView`의 프레이밍은 `clampPadding(map, padding)`을 거친다 — fitBounds 패딩 합이 컨테이너의 60%를 넘으면 maplibre가 줌을 최소로 클램프해 모바일에서 세계축소 뷰로 튀기 때문이다. 지도 안내 창은 장소와 비유·기적이 `popupRef` 하나를 함께 써 한 번에 하나만 뜬다. 겹친 표시를 누르면 맨 위의 `pm-circle`만 반응하고 아래 표시의 클릭 처리는 건너뛴다(`preventDefault` 표시).
 
-여정 목록의 자리와 안내 창 맞춤은 낮은 화면(눕힌 폰 — 폭 560px 이상이고 높이 500px 이하, `mapGeo.isShortScreen`)을 따로 본다. 폰 폭(≤768)이어도 낮은 화면이면 `ExploreStage`가 여정 목록을 지도 아래가 아니라 왼쪽에 두고(재생 중에는 숨김), 비유·기적 안내 창은 폭이 768px를 넘는 낮은 화면에서도 지도 안에 맞춘다. 목록이 지도 아래를 덮는 높이는 `mapGeo.journeySheetHeight`가 정한다. 목록의 자리는 `ExploreStage`의 `listBeside`가 정해 `MapView`에 넘기고, 폰을 돌려 그 값이 바뀌면 `MapView`가 덮는 높이가 달라진 만큼 카메라를 옮긴다. 카메라 움직임은 자기 목표(`goal`)를 들고 다니므로(`framingRef`), 움직이는 도중에 바뀌면 그 목표까지 먼저 보낸 뒤 옮긴다.
+여정 목록의 자리와 안내 창 맞춤은 낮은 화면(눕힌 폰 — 폭 560px 이상이고 높이 500px 이하, `mapGeo.isShortScreen`)을 따로 본다. 폰 폭(≤768)이어도 낮은 화면이면 `ExploreStage`가 여정 목록을 지도 아래가 아니라 왼쪽에 두고(재생 중에는 숨김), 비유·기적 안내 창은 폭이 768px를 넘는 낮은 화면에서도 지도 안에 맞춘다. 목록이 지도 아래를 덮는 높이는 `mapGeo.journeySheetHeight`가 정한다. 목록의 자리는 `ExploreStage`의 `listBeside`가 정해 `MapView`에 넘기고, 덮는 높이는 `MapView`의 `setCover`가 지도의 padding으로 알린다. 지도는 덮이지 않은 곳의 한가운데를 스스로 지키므로, 카메라를 옮기는 쪽은 목록을 몰라도 되고 앞 높이를 따로 기억하지 않는다. 카메라 움직임은 자기 목표(`goal`)를 들고 다니므로(`framingRef`), 움직이는 도중에 덮는 높이가 바뀌면 그 목표까지 함께 보낸다.
 
 ## 절 레이어(VerseLayer)
 
