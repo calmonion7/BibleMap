@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { apiGet } from './api'
-import { MOBILE_BREAKPOINT, SHEET_VH, JOURNEY_SHEET_VH } from './constants'
-import { coreBounds, placesToGeoJSON, buildJourneyLineGeoJSON, buildJourneyStopsGeoJSON, journeyStopGroups, buildParablesMiraclesGeoJSON } from './mapGeo'
+import { MOBILE_BREAKPOINT, SHEET_VH } from './constants'
+import { coreBounds, placesToGeoJSON, buildJourneyLineGeoJSON, buildJourneyStopsGeoJSON, journeyStopGroups, buildParablesMiraclesGeoJSON, isShortScreen, journeySheetHeight } from './mapGeo'
 import { EMPTY_GEOJSON, registerEventHandlers, setupMapSources } from './mapLayers'
 import { createRingController } from './mapRingController'
 import { PM_TYPE_COLOR } from './theme'
@@ -200,8 +200,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
             : 140
           map.fitBounds(bounds, { padding: clampPadding(map, padding), maxZoom: 7, duration: 600 })
         } else if (!primary) {
-          // 인물/집단 — 전체 장소를 한눈에. 모바일은 하단 시트/상단 네비만큼 패딩.
-          const padding = isMobile
+          // 인물/집단 — 전체 장소를 한눈에. 모바일은 하단 시트/상단 네비만큼 패딩. 낮은 화면은 목록이 왼쪽이라 데스크톱과 같다.
+          const padding = isMobile && !isShortScreen(window.innerWidth, window.innerHeight)
             ? { top: 70, bottom: sheet + 20, left: 40, right: 40 }
             : 80
           // outlier(원거리 장소)는 프레이밍에서 제외 — 근접 무리가 뭉치지 않게(마커는 그대로 렌더).
@@ -239,9 +239,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           (b, s) => b.extend([s.lng, s.lat]),
           new maplibregl.LngLatBounds([coord[0].lng, coord[0].lat], [coord[0].lng, coord[0].lat]),
         )
-        const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
-        const sheet = Math.round(window.innerHeight * (JOURNEY_SHEET_VH / 100))
-        const padding = isMobile ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
+        const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
+        const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
         framingRef.current.stop = null // 앞 여정에서 고른 것 — 지금 고른 것은 뒤의 정차지 effect가 옮긴다
         fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
       }
@@ -259,7 +258,14 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.getSource('journey-line-source').setData(buildJourneyLineGeoJSON(lineStops))
   }, [playbackIdx, mapLoaded, journeyStops])
 
-  // 활성 정차지 강조 + 카메라 이동 (activeStopIdx prop 변경 시)
+  // 낮은 화면은 재생을 켜고 끌 때 왼쪽 목록이 사라지고 나타나 지도 폭이 바뀐다. 이동은 시작할 때의 폭으로
+  // 가운데를 정하므로, 아래 정차지 이동보다 먼저 새 폭을 알린다.
+  const isPlayback = playbackIdx != null
+  useEffect(() => {
+    mapRef.current?.resize()
+  }, [isPlayback])
+
+  // 활성 정차지 강조 + 카메라 이동 (activeStopIdx prop 변경 시, 재생을 켜고 끌 때)
   useEffect(() => {
     if (!mapLoaded) return
     const map = mapRef.current
@@ -282,12 +288,12 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       type: 'FeatureCollection',
       features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [g.lng, g.lat] }, properties: { seqLabel: g.seqLabel } }],
     })
-    // 모바일: 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 지도 하단을 덮으므로 정차지를 시트 위 가시영역 중앙으로 올린다.
+    // 세운 폰: 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 지도 하단을 덮으므로 정차지를 시트 위 가시영역 중앙으로 올린다.
     // offset[1] 음수 = 대상 좌표가 컨테이너 중앙보다 시트 높이의 절반만큼 위에 오도록 카메라를 내림.
-    const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
+    const sheet = journeySheetHeight(window.innerWidth, window.innerHeight, isPlayback)
     // offset 키를 undefined로 명시하면 maplibre easeTo의 기본값(Point 0,0) 병합이 깨져
-    // Point.convert(undefined)가 던지고 React 루트가 언마운트된다 — 모바일일 때만 키를 싣는다.
-    const offset = isMobile ? [0, -Math.round(window.innerHeight * JOURNEY_SHEET_VH / 100) / 2] : null
+    // Point.convert(undefined)가 던지고 React 루트가 언마운트된다 — 시트가 덮을 때만 키를 싣는다.
+    const offset = sheet ? [0, -sheet / 2] : null
     // prefers-reduced-motion: 카메라 즉시 점프(ADR-0024 — 재생·수동 이동 공통)
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     framing.stop = { center: [g.lng, g.lat], ...(offset ? { offset } : {}), duration: reduceMotion ? 0 : 400 }
@@ -298,7 +304,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       map.easeTo({ ...framing.stop, zoom })
       holdZoom(map, framing, zoom)
     }
-  }, [activeStopIdx, mapLoaded, journeyStops])
+  }, [activeStopIdx, mapLoaded, journeyStops, isPlayback])
 
   // 비유·기적 소스 데이터(task#249) — 인물/투어 선택과 무관하게 fetch 결과가 오면 1회 반영.
   useEffect(() => {
