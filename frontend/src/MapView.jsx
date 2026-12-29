@@ -48,7 +48,7 @@ function holdZoom(map, framing, zoom) {
   map.once('moveend', () => { framing.zoom = null })
 }
 
-export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null, shortPhone = false }) {
+export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null, listBeside = true, shortPhone = false }) {
   const mapContainer = useRef(null)
   const mapRef = useRef(null)
   const popupRef = useRef(null)
@@ -60,6 +60,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
   const framingRef = useRef({ stop: null, zoom: null }) // fitAll 참조
+  const sheetRef = useRef(null) // 지금 카메라가 맞춰져 있는, 여정 목록이 지도 아래를 덮는 높이
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
   const [noLocation, setNoLocation] = useState(false) // 선택 노드의 /places가 빈 배열일 때 안내
@@ -258,14 +259,22 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.getSource('journey-line-source').setData(buildJourneyLineGeoJSON(lineStops))
   }, [playbackIdx, mapLoaded, journeyStops])
 
-  // 낮은 화면은 재생을 켜고 끌 때 왼쪽 목록이 사라지고 나타나 지도 폭이 바뀐다. 이동은 시작할 때의 폭으로
-  // 가운데를 정하므로, 아래 정차지 이동보다 먼저 새 폭을 알린다.
+  // 폰을 돌리거나 재생을 켜고 끄면 여정 목록의 자리(왼쪽·아래·없음)가 바뀐다. 이동은 시작할 때의 지도 크기로
+  // 가운데를 정하므로, 아래 정차지 이동보다 먼저 새 크기를 알린다. 지도는 상자의 한가운데만 지키므로,
+  // 목록이 덮는 높이가 달라진 만큼 옮겨 보이는 지도의 가운데를 지킨다(고른 정차지가 없는 전체 보기도).
   const isPlayback = playbackIdx != null
   useEffect(() => {
-    mapRef.current?.resize()
-  }, [isPlayback])
+    if (!mapLoaded) { sheetRef.current = null; return }
+    const map = mapRef.current
+    if (!map) return
+    map.resize()
+    const sheet = journeySheetHeight(window.innerWidth, window.innerHeight, isPlayback)
+    const moved = sheet - (sheetRef.current ?? sheet)
+    sheetRef.current = sheet
+    if (moved) map.panBy([0, moved / 2], { duration: 0 })
+  }, [mapLoaded, isPlayback, listBeside])
 
-  // 활성 정차지 강조 + 카메라 이동 (activeStopIdx prop 변경 시, 재생을 켜고 끌 때)
+  // 활성 정차지 강조 + 카메라 이동 (activeStopIdx prop 변경 시, 재생을 켜고 끌 때, 여정 목록의 자리가 바뀔 때)
   useEffect(() => {
     if (!mapLoaded) return
     const map = mapRef.current
@@ -304,7 +313,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       map.easeTo({ ...framing.stop, zoom })
       holdZoom(map, framing, zoom)
     }
-  }, [activeStopIdx, mapLoaded, journeyStops, isPlayback])
+  }, [activeStopIdx, mapLoaded, journeyStops, isPlayback, listBeside])
 
   // 비유·기적 소스 데이터(task#249) — 인물/투어 선택과 무관하게 fetch 결과가 오면 1회 반영.
   useEffect(() => {
