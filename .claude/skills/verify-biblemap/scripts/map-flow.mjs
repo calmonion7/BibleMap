@@ -105,6 +105,31 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   ok("폰에서 여정 목록이 지도 아래에 나온다", (await page.locator("canvas.maplibregl-canvas").isVisible()) && (await page.locator("[data-open-place]").count()) > 5);
   await snap("9-phone");
 
+  // 폰을 돌리면 여정 목록은 지도 왼쪽(눕힘)과 아래(세움)를 오가고, 재생 중에는 없다. 그동안 지도는 새로 만들어지지 않는다
+  page = await open("#/tour/gospel-of-jesus", { phone: true });
+  const lists = page.getByText(/^사건 \d+개 · 📖/), canvas = page.locator("canvas.maplibregl-canvas");
+  await lists.waitFor();
+  await canvas.evaluate((c) => { c.dataset.first = "yes"; });
+  const listAt = async () => {
+    if ((await lists.count()) !== 1) return `목록 ${await lists.count()}개`;
+    const list = await lists.locator("xpath=../../../..").boundingBox(), map = await canvas.boundingBox();
+    return list.x + list.width <= map.x ? "왼쪽" : list.x === map.x && list.y > map.y ? "아래" : `목록 ${JSON.stringify(list)} · 지도 ${JSON.stringify(map)}`;
+  };
+  const becomes = async (what, want) => {
+    for (let i = 0; i < 20 && (await listAt()) !== want; i++) await page.waitForTimeout(250);
+    ok(what, (await listAt()) === want, await listAt());
+  };
+  await page.setViewportSize({ width: 640, height: 360 });
+  await becomes("폰을 눕히면 여정 목록 하나가 지도 왼쪽에 있다", "왼쪽");
+  await snap("9-phone-landscape");
+  await page.getByRole("button", { name: "투어 재생" }).click();
+  await becomes("눕힌 폰에서 투어를 재생하는 동안에는 여정 목록이 없다", "목록 0개");
+  await page.getByRole("button", { name: "재생 종료" }).click();
+  await becomes("눕힌 폰에서 재생을 끝내면 여정 목록 하나가 지도 왼쪽에 다시 있다", "왼쪽");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await becomes("폰을 다시 세우면 여정 목록 하나가 지도 아래에 있다", "아래");
+  ok("폰을 돌리고 재생해도 지도가 새로 만들어지지 않는다", (await canvas.getAttribute("data-first")) === "yes");
+
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
   // 눕힌 폰은 여정 목록이 지도 왼쪽에 있어, 고른 장소와 안내 창이 지도 전체를 기준으로 한다

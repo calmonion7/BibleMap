@@ -1,4 +1,4 @@
-import { useMemo, useEffect } from 'react'
+import { useMemo, useEffect, useState } from 'react'
 import { Route, Clock, UserRound, ScrollText, Users, HeartHandshake, Network, Play } from 'lucide-react'
 import { TYPE_COLOR } from './theme'
 import StageNav from './StageNav'
@@ -13,7 +13,7 @@ import TourIntro from './TourIntro'
 import TourPlaybackCard from './TourPlayback'
 import JourneyList from './JourneyList'
 import { journeyStopGroups } from './mapGeo'
-import { JOURNEY_SHEET_VH } from './constants'
+import { JOURNEY_SHEET_VH, SHORT_SCREEN_QUERY } from './constants'
 
 // 탐험 토글 정의 — 지도 라벨은 "여정"(인물이 지도 위에 남긴 이동 경로)
 const EXPLORE_TABS = [
@@ -73,6 +73,16 @@ export default function ExploreStage({
   }, [playback.idx, journeyStops])
   // 재생 중이면 파생 인덱스, 아니면 사용자가 클릭한 activeStopIdx — 지도·리스트 하이라이트/카메라 구동원.
   const effectiveStopIdx = playback.active && playbackStopIdx != null ? playbackStopIdx : activeStopIdx
+  // 낮은 화면(눕힌 폰) — 하단 시트가 지도를 거의 다 덮으므로 폰이어도 여정 리스트를 데스크톱처럼 지도 왼쪽에 둔다.
+  // 재생 중에는 해설 카드가 화면 폭을 다 쓰도록 폰에서는 리스트를 숨긴다.
+  const [shortScreen, setShortScreen] = useState(() => window.matchMedia(SHORT_SCREEN_QUERY).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(SHORT_SCREEN_QUERY)
+    const onChange = (e) => setShortScreen(e.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  const listBeside = !isMobile || (shortScreen && !playback.active)
   // 투어 이탈·탭 전환 시 재생 종료(경로선 전체 복원은 MapView가 playbackIdx null로 처리)
   useEffect(() => {
     if (playback.active && (exploreTourId == null || exploreView !== 'map')) playback.exit()
@@ -149,8 +159,8 @@ export default function ExploreStage({
               />
             </div>
           )}
-          {/* 여정 사이드 리스트 — 데스크톱: 좌측 200px 고정 / 모바일: 숨김(지도 위에 하단 미니시트) */}
-          {!isMobile && !journeyMapless && journeyStops && journeyStops.length > 0 && (
+          {/* 여정 사이드 리스트 — 데스크톱·눕힌 폰: 좌측 290px 고정 / 세운 폰: 숨김(지도 위에 하단 미니시트) */}
+          {listBeside && !journeyMapless && journeyStops && journeyStops.length > 0 && (
             <div style={{ width: 290, flexShrink: 0, overflow: 'hidden' }}>
               <JourneyList
                 onOpenPlace={onOpenPlace}
@@ -204,8 +214,8 @@ export default function ExploreStage({
                 isMobile={isMobile}
               />
             )}
-            {/* 모바일 여정 — 하단 세로 리스트(데스크톱과 동일 JourneyList 재사용). 📖는 양피지 모달로 연다. 재생 중엔 해설 카드가 대체. */}
-            {isMobile && !journeyMapless && !playback.active && journeyStops && journeyStops.length > 0 && (
+            {/* 세운 폰 여정 — 하단 세로 리스트(데스크톱과 동일 JourneyList 재사용). 📖는 양피지 모달로 연다. 재생 중엔 해설 카드가 대체. */}
+            {!listBeside && !journeyMapless && !playback.active && journeyStops && journeyStops.length > 0 && (
               <div style={{
                 position: 'absolute', bottom: 0, left: 0, right: 0,
                 height: `${JOURNEY_SHEET_VH}dvh`, zIndex: 5,
