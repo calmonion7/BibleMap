@@ -16,10 +16,10 @@ export async function drive(name, fallbackBase, work) {
   const ok = (what, cond, detail = "") => { cond ? passed++ : failed++; console.log(`${cond ? "✓" : "✗"} ${what}${!cond && detail ? ` — ${detail}` : ""}`); };
   const snap = async (n, page = last) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: path.join(OUT, `${n}.png`) }); } };
   const browser = await chromium.launch();
-  /** 새 방문자로 연다. 소개 영상은 꺼 둔다(intro: true 면 켠 채로) */
-  const open = async (hash, { phone = false, intro = false } = {}) => {
-    const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 820 }, isMobile: phone, hasTouch: phone, locale: "ko-KR" });
-    if (!intro) await ctx.addInitScript(() => localStorage.setItem("biblemap-intro", "off"));
+  /** 새 방문자로 연다. 소개 영상은 꺼 둔다(intro: true 면 켠 채로). page.route 로 응답을 붙잡을 화면은 worker: false — 서비스 워커를 거친 요청은 page.route 에 잡히지 않는다 */
+  const open = async (hash, { phone = false, intro = false, worker = true } = {}) => {
+    const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 820 }, isMobile: phone, hasTouch: phone, locale: "ko-KR", serviceWorkers: worker ? "allow" : "block" });
+    if (!intro) await ctx.addInitScript(() => location.protocol.startsWith("http") && localStorage.setItem("biblemap-intro", "off"));
     await ctx.route((u) => u.origin !== new URL(BASE).origin && /^https?:$/.test(u.protocol), outside);
     const page = last = await ctx.newPage();
     page.setDefaultTimeout(45_000);

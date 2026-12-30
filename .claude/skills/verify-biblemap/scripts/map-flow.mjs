@@ -80,7 +80,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   await snap("6-family");
 
   // 느린 연결: 인물의 장소 응답을 잡아 두었다가, 목록에서 장소를 고른 뒤에 보낸다
-  page = await open("#/");
+  page = await open("#/", { worker: false });
   let release;
   const held = new Promise((r) => { release = r; }), places = /\/node\/[^/?]+\/places(\?|$)/;
   await page.route(places, async (route) => { await held; await route.continue(); });

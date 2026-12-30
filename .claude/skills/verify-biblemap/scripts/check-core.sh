@@ -9,7 +9,7 @@ bash "$HERE/launch-local.sh" > "$VERIFY_DIR/launch.env" || exit 1
 . "$VERIFY_DIR/launch.env"
 trap 'bash "$HERE/teardown.sh"' EXIT
 # dev-check 는 dev 배포 뒤에 돌릴 확인이 이 코드에서도 통과하는지 본다
-rc=0 pids=() names=(map-flow story-flow read-flow dev-check)
+rc=0 pids=() names=(map-flow story-flow read-flow pwa-flow dev-check)
 for s in "${names[@]}"; do node "$HERE/$s.mjs" --base "$BASE" --out "$EVIDENCE_DIR/$s" > "$VERIFY_DIR/$s.out" 2>&1 & pids+=($!); done
 for i in "${!pids[@]}"; do wait "${pids[$i]}" || { rc=1; echo "실패: ${names[$i]}"; }; cat "$VERIFY_DIR/${names[$i]}.out"; done
 exit "$rc"
