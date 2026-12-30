@@ -1,6 +1,6 @@
 ---
 name: verify-biblemap
-description: BibleMap(React 화면 + FastAPI + neo4j)을 전용 neo4j 로 띄워 Playwright 로 사용자처럼 구동하고 캡처를 남긴다. 인물의 여정과 지도, 장소, 연표, 관계, 족보, 이야기 여행(테마 투어), 검색, 본문 읽기, 통계를 증명할 때 쓴다. 화면 동작을 눈으로 확인해야 하거나 DoD 에 `verify-biblemap: features/<feature>.md` 가 있을 때 읽는다.
+description: BibleMap(React 화면 + FastAPI + neo4j)을 전용 neo4j 로 띄워 Playwright 로 사용자처럼 구동하고 캡처를 남긴다. 인물의 여정과 지도, 장소, 연표, 관계, 족보, 이야기 여행(테마 투어), 검색, 본문 읽기, 통계, 홈 화면 앱과 오프라인을 증명할 때 쓴다. 화면 동작을 눈으로 확인해야 하거나 DoD 에 `verify-biblemap: features/<feature>.md` 가 있을 때 읽는다.
 ---
 
 # verify-biblemap
@@ -51,6 +51,7 @@ node .claude/skills/verify-biblemap/scripts/<script>.mjs --out "$EVIDENCE_DIR/<s
 | [map](./features/map.md) | `map-flow.mjs` |
 | [story](./features/story.md) | `story-flow.mjs` |
 | [read](./features/read.md) | `read-flow.mjs` |
+| [pwa](./features/pwa.md) | `pwa-flow.mjs` |
 
 - `0` 은 모두 통과, `1` 은 실패. 화면 오류나 400 이상의 응답이 하나라도 있으면 실패다.
 - 지도의 바탕 그림과 글꼴은 바깥에서 온다. 구동할 때는 빈 것으로 대신한다. 그래서 바탕 그림은 확인하지 않고, 지도 위 글자는 이 Mac 의 글꼴로 보인다.

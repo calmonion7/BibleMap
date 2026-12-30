@@ -13,3 +13,8 @@ createRoot(document.getElementById('root')).render(
     <App />
   </StrictMode>,
 )
+
+// 홈 화면 앱·오프라인 열람(public/sw.js). 개발 서버에서는 저장본이 섞이지 않게 켜지 않는다.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('[ServiceWorker] 등록 실패', err))
+}
