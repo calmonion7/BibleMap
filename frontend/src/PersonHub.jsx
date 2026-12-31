@@ -333,6 +333,16 @@ export default function PersonHub({ onSelectPerson, bookmarks = [], recent = [],
         }}>
           인물을 고르면 활동 지역과 사건이 지도에 펼쳐집니다
         </p>
+        {/* 관리화면(/review/) 링크 — 관리화면이 열릴 때 이 값을 남긴다(scripts/auto/review/app.js). 열쇠 없는 방문자에겐 404라 안 보인다 */}
+        {localStorage.getItem('biblemap-admin') && (
+          <a className="pressable" href="/review/" style={{
+            position: 'absolute', top: isMobile ? 16 : 31, right: isMobile ? 16 : 32,
+            height: 44, display: 'flex', alignItems: 'center', paddingLeft: 12,
+            color: GOLD, fontSize: 13, textDecoration: 'none',
+          }}>
+            관리화면
+          </a>
+        )}
       </div>
 
       {/* 이어보기 / 저장한 것(task#268) — 항목이 없으면 섹션 자체를 렌더하지 않는다(첫 방문 화면 유지) */}
