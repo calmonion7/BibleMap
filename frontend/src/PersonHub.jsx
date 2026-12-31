@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useLayoutEffect } from 'react'
+import { ClipboardCheck } from 'lucide-react'
 import { apiGet } from './api'
 import Spinner from './Spinner'
 import PersonSymbol from './personSymbols'
@@ -333,6 +334,22 @@ export default function PersonHub({ onSelectPerson, bookmarks = [], recent = [],
         }}>
           인물을 고르면 활동 지역과 사건이 지도에 펼쳐집니다
         </p>
+        {/* 관리화면(/review/) 링크 — 관리화면이 열릴 때 이 값을 남긴다(scripts/auto/review/app.js). 열쇠 없는 방문자에겐 404라 안 보인다 */}
+        {localStorage.getItem('biblemap-admin') && (
+          <a className="pressable" href="/review/" aria-label="관리화면" title="관리화면" style={{
+            position: 'absolute', top: isMobile ? 16 : 31, right: isMobile ? 8 : 24,
+            width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            {/* 원 모양은 SpineHeader 단추와 같게, 누르는 영역만 44px */}
+            <span style={{
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              width: 28, height: 28, borderRadius: '50%',
+              border: '1px solid var(--line-strong)', background: 'var(--bg-2)', color: GOLD,
+            }}>
+              <ClipboardCheck size={14} />
+            </span>
+          </a>
+        )}
       </div>
 
       {/* 이어보기 / 저장한 것(task#268) — 항목이 없으면 섹션 자체를 렌더하지 않는다(첫 방문 화면 유지) */}
