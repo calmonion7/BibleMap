@@ -1,4 +1,4 @@
-// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰.
+// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 바탕 그림이 늦거나 오류일 때의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰.
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
 import { drive, walkJourney } from "./lib.mjs";
 
@@ -94,6 +94,38 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   });
   ok("장소 응답이 늦게 와도 고른 장소가 그대로 가운데에 있다", true);
   await snap("7-late-places");
+
+  // 바탕 그림이 늦음: 타일 응답을 잡아 둔 채로 표시를 눌러 보고, 다른 장소를 고른 뒤에 보낸다
+  const tiles = /MapServer\/tile/, noted = (when) => (what, ...rest) => ok(`${when} ${what}`, ...rest);
+  page = await open("#/", { worker: false });
+  let sendTiles, waiting = 0;
+  const tilesHeld = new Promise((r) => { sendTiles = r; });
+  await page.route(tiles, async (route) => { waiting++; await tilesHeld; await route.fallback(); });
+  await page.getByRole("button", { name: /다윗/ }).first().click();
+  await tab("여정");
+  await walkJourney(page, noted("바탕 그림이 아직 안 왔을 때"), "다윗");
+  const next = page.locator("[data-open-place]", { hasText: "시글락" }).first(), nextId = await next.getAttribute("data-open-place");
+  await next.locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+  ok("바탕 그림이 아직 안 왔을 때 다른 장소를 골라도 지도 한가운데에 있다", waiting > 0 && (await stopAtCenter(page)).found, `붙잡은 타일 ${waiting}개`);
+  await snap("7-late-tiles-held");
+  const drawn = page.waitForResponse(tiles);
+  sendTiles();
+  await drawn;
+  await page.waitForTimeout(1500); // 바탕 그림이 다 깔릴 때까지
+  const late = await stopAtCenter(page);
+  ok("바탕 그림이 늦게 와도 고른 장소가 그대로 가운데에 있다", late.found);
+  await page.mouse.click(late.x, late.y);
+  await page.locator(`[data-node-sheet="${nextId}"]`).waitFor();
+  ok("바탕 그림이 늦게 온 뒤에도 표시를 누르면 그 장소가 열린다", true);
+  await snap("7-late-tiles");
+
+  // 바탕 그림이 오류: 타일이 모두 503 이다
+  page = await open("#/", { worker: false });
+  await page.route(tiles, (route) => route.fulfill({ status: 503 }));
+  await page.getByRole("button", { name: /다윗/ }).first().click();
+  await tab("여정");
+  await walkJourney(page, noted("바탕 그림이 오류일 때"), "다윗");
+  await snap("7-broken-tiles");
 
   page = await open("#/person/jesus");
   await page.getByText("예수의 여정", { exact: true }).waitFor();

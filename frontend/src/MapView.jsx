@@ -120,7 +120,9 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     const ring = createRingController(map, { expandedPlaceRef, setError })
     expandPlaceRef.current = ring.expandPlace
 
-    map.on('load', () => {
+    // load는 바탕 타일을 다 받아야 오므로, 타일 서버가 느리거나 오류면 표시까지 막힌다 — 타일과 무관한 style.load를 쓴다.
+    // WebGL이 끊겼다 살아나면 다시 오므로 once. 콜백으로 넘기면 안에서 난 오류를 maplibre가 삼켜 promise로 받는다.
+    map.once('style.load').then(() => {
       setupMapSources(map)
       registerEventHandlers(map, { ...ring, onSelectNode, popupRef, expandedPlaceRef, onJourneyStopClick: onStopSelect, onOpenPlace: (id) => onOpenPlaceRef.current?.(id) })
       // 컨테이너 실효 크기로 캔버스 동기화 — 모바일 최초 진입 시 캔버스가 미확정 크기로 생성돼
@@ -145,14 +147,16 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 폰을 돌리거나 재생을 켜고 끄면 여정 목록의 자리(왼쪽·아래·없음)와 덮는 높이가 바뀐다. 이동은 시작할 때의 지도 크기로
   // 가운데를 정하고 전체 맞춤은 padding을 읽으므로, 카메라를 옮기는 아래 effect들보다 먼저 새 크기와 덮인 높이를 알린다.
   // shortPhone은 재생 중에 돌린 것을 알려 준다(재생 중에는 세우든 눕히든 listBeside가 false다).
+  // listShown은 여정이 늦게 와 목록이 뒤늦게 나타난 것을 알려 준다 — 지도는 여정보다 먼저 준비될 수 있다.
   const isPlayback = playbackIdx != null
+  const listShown = listBeside && journeyStops?.length > 0
   useEffect(() => {
     if (!mapLoaded) return
     const map = mapRef.current
     if (!map) return
     map.resize()
     setCover(map, framingRef.current, isPlayback)
-  }, [mapLoaded, isPlayback, listBeside, shortPhone])
+  }, [mapLoaded, isPlayback, listBeside, listShown, shortPhone])
 
   useEffect(() => {
     if (!mapLoaded) return
