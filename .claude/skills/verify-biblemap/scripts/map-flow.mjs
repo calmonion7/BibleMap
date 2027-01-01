@@ -299,19 +299,17 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   const heightThenPick = async () => {
     const page = await tour();
     await pick(page, NAZARETH);
-    // 창 높이가 바뀐 바로 뒤(지도를 맞추려고 기다리는 동안)에 고른다. 지도는 잇달아 바뀐 크기를 50ms 늦게 따라오므로, 그때 걸리게 화면 높이를 한 프레임 동안 다르게 둔다
-    await row(page, EGYPT).evaluate((el) => addEventListener("resize", () => {
-      const app = document.querySelector("#root").firstElementChild, height = app.style.height;
-      app.style.height = "780px";
-      requestAnimationFrame(() => requestAnimationFrame(() => { app.style.height = height; setTimeout(() => el.click()); }));
-    }, { once: true }));
+    // 창 높이가 바뀐 바로 뒤(지도를 맞추려고 기다리는 동안)에 고른다. 지도는 바뀐 크기를 다음에 그릴 때에야 따라오므로, 그보다 먼저인 resize 에서 바로 누른다
+    await row(page, EGYPT).evaluate((el) => addEventListener("resize", () => el.click(), { once: true }));
     await page.setViewportSize(LOW);
     ok("세운 폰에서 창 높이가 바뀐 바로 뒤에 다른 장소를 골라도 그 장소가 보이는 지도의 가운데에 있다", (await stopAtCenter(page, coveredAt(LOW))).found);
   };
   // 고른 장소를 두고 손으로 지도를 밀어 다른 곳을 본다. 창 높이는 다 민 뒤나 미는 도중에 바뀐다
   const heightAfterDrag = async () => {
-    const drag = async (during) => {
+    const drag = async (during, uneven = false) => {
       const page = await tour();
+      // 화면 배율이 정수가 아닌 폰은 지도의 높이가 소수다. 여기서는 배율을 바꿔도 정수로 나와, 화면 높이를 조금 줄여 흉내 낸다
+      if (uneven) await page.evaluate(() => { document.querySelector("#root").firstElementChild.style.height = "calc(100dvh - 0.515625px)"; });
       await pick(page, BETHLEHEM);
       const picked = await marks(page, coveredAt(TALL));
       const to = async (from, until) => { for (let d = from; d <= until; d += 10) { await page.mouse.move(200 - d, 260 + d / 2); await page.waitForTimeout(30); } };
@@ -326,13 +324,14 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       if (!during) await page.setViewportSize(LOW);
       await page.waitForTimeout(1000);
       const after = await marks(page, coveredAt(LOW));
-      await snap(`9-height-drag${during ? "-during" : ""}`, page);
+      await snap(`9-height-drag${during ? "-during" : uneven ? "-uneven" : ""}`, page);
       return { picked, dragged, after };
     };
-    const [still, moving] = await Promise.all([drag(false), drag(true)]);
+    const [still, moving, uneven] = await Promise.all([drag(false), drag(true), drag(false, true)]);
     const want = inner(still.dragged);
     ok("세운 폰에서 지도를 손으로 민 뒤 창 높이가 바뀌면 고른 장소로 돌아가지 않고 보던 곳이 그대로 있다", want.length > 3 && kept(want, still.picked) < want.length && kept(want, still.after) === want.length, `민 뒤 ${want.length}곳 · 밀기 전과 같은 ${kept(want, still.picked)}곳 · 높이가 바뀐 뒤 ${kept(want, still.after)}곳`);
     ok("세운 폰에서 지도를 미는 도중에 창 높이가 바뀌어도 밀기가 끊기지 않고, 손을 떼면 보이는 지도에 맞춰진다", want.length > 3 && kept(want, moving.after) === want.length, `민 뒤에 바꿨을 때 ${want.length}곳 · 도중에 바꿨을 때 ${kept(want, moving.after)}곳`);
+    ok("지도의 높이가 소수인 세운 폰에서도 지도를 밀면 손을 따라 끝까지 움직인다", want.length > 3 && kept(want, uneven.dragged) === want.length, `높이가 정수일 때 ${want.length}곳 · 소수일 때 ${kept(want, uneven.dragged)}곳`);
   };
 
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다

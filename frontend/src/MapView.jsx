@@ -40,7 +40,6 @@ function clampPadding(map, padding) {
 function setCover(map, framing, playing) {
   const bottom = journeySheetHeight(window.innerWidth, window.innerHeight, playing)
   if (map.getPadding().bottom === bottom) return
-  map.getContainer().style.height = '100%' // 손으로 미는 중이면 묶어 둔 높이를 푼다(dragstart 참조)
   map.resize()
   map.jumpTo({ ...framing.goal, padding: { top: 0, left: 0, right: 0, bottom } })
 }
@@ -98,6 +97,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       // 픽셀 배율 3배 폰의 지도 캔버스를 2배로 묶고(캔버스 메모리 9→4), 지나온 지역 타일을 GPU에 쌓아 두는 수를 묶는다.
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       maxTileCacheSize: 50,
+      trackResize: false, // 지도 크기는 아래의 sizes가 맞춘다
       style: {
         version: 8,
         glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
@@ -120,9 +120,20 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.on('movestart', (e) => { framingRef.current.goal = e.goal ?? null })
     map.on('moveend', () => { framingRef.current.goal = null })
 
-    // maplibre는 지도 크기가 바뀌면 손으로 미는 중인 것을 끊는다. 미는 동안은 높이를 묶어 두고, 손을 떼면 풀어 그때 맞추게 한다.
-    map.on('dragstart', () => { map.getContainer().style.height = `${map.getContainer().clientHeight}px` })
-    map.on('dragend', () => { map.getContainer().style.height = '100%' })
+    // 지도 크기를 맞추면 손으로 미는 중인 것이 끊긴다. 미는 중에 바뀐 크기는 손을 뗀 뒤에 맞춘다.
+    // dragend는 지도가 그리는 도중에 올 수 있어 거기서 바로 맞추지 않는다. 다시 observe하면 그리기가 끝난 뒤 한 번 불린다.
+    const container = map.getContainer()
+    let dragging = false, late = false
+    const sizes = new ResizeObserver(() => {
+      late = dragging
+      if (!late) { map.resize(); map.redraw() }
+    })
+    sizes.observe(container)
+    map.on('dragstart', () => { dragging = true })
+    map.on('dragend', () => {
+      dragging = false
+      if (late) { sizes.unobserve(container); sizes.observe(container) }
+    })
 
     const ring = createRingController(map, { expandedPlaceRef, setError })
     expandPlaceRef.current = ring.expandPlace
@@ -145,6 +156,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       framingRef.current = { stop: null, goal: null }
       mapRef.current = null
       setMapLoaded(false)
+      sizes.disconnect()
       map.remove()
     }
   }, [onSelectNode, onStopSelect])
