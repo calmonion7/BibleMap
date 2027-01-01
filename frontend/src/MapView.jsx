@@ -36,9 +36,11 @@ function clampPadding(map, padding) {
 // 여정 목록이 지도 아래를 덮은 높이를 지도의 padding으로 알린다. 지도가 덮이지 않은 곳의 한가운데를 스스로 지키므로,
 // 카메라를 옮기는 쪽은 목록을 몰라도 된다. padding은 여기서만 바꾼다.
 // 바꾸면 진행 중인 움직임이 끊기므로 그 목표까지 함께 보내고, 같은 높이면 끊지 않게 그만둔다.
+// 지도는 바뀐 크기를 조금 늦게 따라온다. 뒤이은 이동이 옛 크기로 가운데를 정하지 않게 크기부터 맞춘다.
 function setCover(map, framing, playing) {
   const bottom = journeySheetHeight(window.innerWidth, window.innerHeight, playing)
   if (map.getPadding().bottom === bottom) return
+  map.resize()
   map.jumpTo({ ...framing.goal, padding: { top: 0, left: 0, right: 0, bottom } })
 }
 
@@ -95,6 +97,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       // 픽셀 배율 3배 폰의 지도 캔버스를 2배로 묶고(캔버스 메모리 9→4), 지나온 지역 타일을 GPU에 쌓아 두는 수를 묶는다.
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       maxTileCacheSize: 50,
+      trackResize: false, // 지도 크기는 아래의 sizes가 맞춘다
       style: {
         version: 8,
         glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
@@ -117,6 +120,21 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.on('movestart', (e) => { framingRef.current.goal = e.goal ?? null })
     map.on('moveend', () => { framingRef.current.goal = null })
 
+    // 지도 크기를 맞추면 손으로 미는 중인 것이 끊긴다. 미는 중에 바뀐 크기는 손을 뗀 뒤에 맞춘다.
+    // dragend는 지도가 그리는 도중에 올 수 있어 거기서 바로 맞추지 않는다. 다시 observe하면 그리기가 끝난 뒤 한 번 불린다.
+    const container = map.getContainer()
+    let dragging = false, late = false
+    const sizes = new ResizeObserver(() => {
+      late = dragging
+      if (!late) { map.resize(); map.redraw() }
+    })
+    sizes.observe(container)
+    map.on('dragstart', () => { dragging = true })
+    map.on('dragend', () => {
+      dragging = false
+      if (late) { sizes.unobserve(container); sizes.observe(container) }
+    })
+
     const ring = createRingController(map, { expandedPlaceRef, setError })
     expandPlaceRef.current = ring.expandPlace
 
@@ -138,6 +156,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       framingRef.current = { stop: null, goal: null }
       mapRef.current = null
       setMapLoaded(false)
+      sizes.disconnect()
       map.remove()
     }
   }, [onSelectNode, onStopSelect])
@@ -145,6 +164,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 폰을 돌리거나 재생을 켜고 끄면 여정 목록의 자리(왼쪽·아래·없음)와 덮는 높이가 바뀐다. 이동은 시작할 때의 지도 크기로
   // 가운데를 정하고 전체 맞춤은 padding을 읽으므로, 카메라를 옮기는 아래 effect들보다 먼저 새 크기와 덮인 높이를 알린다.
   // shortPhone은 재생 중에 돌린 것을 알려 준다(재생 중에는 세우든 눕히든 listBeside가 false다).
+  // 창 높이만 바뀌면(주소창이 접히는 등) 목록의 자리는 그대로이고 덮는 높이만 바뀐다. 지도가 따라 튀지 않게 멈춘 뒤 한 번만
+  // 알린다. 목표로 가는 중이면 기다리지 않는다 — 옛 높이를 기준으로 멈춘다. 손으로 미는 중이면 끊지 않고 뗄 때를 기다린다.
   const isPlayback = playbackIdx != null
   useEffect(() => {
     if (!mapLoaded) return
@@ -152,6 +173,22 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     if (!map) return
     map.resize()
     setCover(map, framingRef.current, isPlayback)
+
+    let timer = null
+    const followHeight = () => {
+      clearTimeout(timer)
+      if (framingRef.current.goal) setCover(map, framingRef.current, isPlayback)
+      else timer = setTimeout(settle, 200)
+    }
+    const settle = () => {
+      if (!framingRef.current.goal && map.isMoving()) timer = setTimeout(settle, 200)
+      else setCover(map, framingRef.current, isPlayback)
+    }
+    window.addEventListener('resize', followHeight)
+    return () => {
+      window.removeEventListener('resize', followHeight)
+      clearTimeout(timer)
+    }
   }, [mapLoaded, isPlayback, listBeside, shortPhone])
 
   useEffect(() => {
@@ -309,7 +346,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       type: 'FeatureCollection',
       features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [g.lng, g.lat] }, properties: { seqLabel: g.seqLabel } }],
     })
-    // 재생 중 창 높이만 바뀐 경우(주소창이 접히는 등)는 여기서 따라잡는다
+    // 창 높이가 막 바뀌어 위의 effect가 아직 기다리는 중이면 여기서 먼저 알린다
     setCover(map, framing, isPlayback)
     // prefers-reduced-motion: 카메라 즉시 점프(ADR-0024 — 재생·수동 이동 공통)
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches

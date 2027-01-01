@@ -385,13 +385,11 @@ mapped: 2026-10-24
 
 ## Fragile Areas
 
-### 1. `MapView`에 리사이즈 리스너가 전혀 없다
+### 1. `MapView`의 카메라 effect가 흩어져 있다
 
 **심각도: 중간 · 시급도: 중간**
 
-`frontend/src/MapView.jsx`의 `resize()` 호출은 두 곳뿐이다 — `:88`(`map.on('load')` 내부 1회)과 `:282-284`(`isVisible`/`mapLoaded` 전환 시). **`window` resize 리스너도 `ResizeObserver`도 없다.** 같은 프로젝트의 `frontend/src/FamilyTree.jsx:292`·`WordDistributionView.jsx:65`·`RelianceView.jsx:156`은 `ResizeObserver`를 쓴다 — MapView만 예외.
-
-`frontend/src/ExploreStage.jsx:135`(주석이 "MapView는 언마운트하지 않고 display:none(항상 마운트 규약 유지)"으로 명시)이 MapView를 계속 마운트해 두므로, **브라우저 리사이즈·기기 회전·모바일 URL바 접힘** 시 캔버스가 낡은 크기로 남는다. 게다가 프레이밍 패딩을 만드는 `isMobile`/`sheet` 값은 `window.innerWidth`/`innerHeight` 스냅샷(`MapView.jsx:146-147`·`:215-216`·`:257`)이라 회전 후에도 재계산되지 않는다.
+창 크기는 두 갈래로 따라간다 — 캔버스 크기는 `MapView`의 `ResizeObserver`(maplibre의 `trackResize`는 껐다)가, 여정 목록이 덮는 높이는 `MapView`의 window `resize` 리스너가 맞춘다. 다만 전체 맞춤의 여백과 `isMobile`/`sheet` 값은 계산하는 때의 `window.innerWidth`/`innerHeight` 스냅샷이라, 창이 바뀌었다고 다시 계산되지는 않는다.
 
 카메라 effect가 5개(`:104`·`:200`·`:227`·`:240`·`:275`)로 흩어져 `mapLoaded` + 겹치는 deps를 공유한다. `:207` 주석이 인물 모드/투어 모드 프레이밍이 서로 카메라를 다툴 수 있어 수동 배제했음을 명시한다. `:259-261`은 `easeTo`에 `offset: undefined`를 넘기면 `Point.convert`가 던져 **React 루트가 통째로 언마운트되던** 크래시를 조건부 스프레드로 우회했음을 기록한다.
 
