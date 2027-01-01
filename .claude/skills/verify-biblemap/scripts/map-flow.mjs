@@ -191,8 +191,24 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     await snap("9-phone-turned-all", page);
   };
 
-  // 지도가 움직이는 도중에 목록 자리가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
-  const whileMoving = async (what, shot, { start, change, sheet = 0 }) => {
+  /** 보이는 지도의 가운데에서 가로 ±160, 세로 ±110 안에 표시가 있는 자리들. 점이 많아 마우스를 옮기지 않고 지도에 바로 알린다 */
+  const marks = (page, covered = 0) => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
+    const box = c.getBoundingClientRect(), hits = [];
+    const move = (clientX, clientY) => c.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
+    for (let dx = -160; dx <= 160; dx += 4) for (let dy = -110; dy <= 110; dy += 4) {
+      move(box.x + 1, box.y + 1); move(box.x + box.width / 2 + dx, box.y + (box.height - covered) / 2 + dy);
+      if (c.style.cursor === "pointer") hits.push(`${dx},${dy}`);
+    }
+    return hits;
+  }, covered);
+  // 표시의 가장자리는 1px 에도 갈리므로 사방이 다 표시인 안쪽만 견준다
+  const inner = (hits) => hits.filter((h) => { const [x, y] = h.split(",").map(Number); return [[x - 4, y], [x + 4, y], [x, y - 4], [x, y + 4]].every((n) => hits.includes(n.join(","))); });
+  const kept = (want, got) => want.filter((h) => got.includes(h)).length;
+  /** 세운 폰에서 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮은 높이. 눕힌 폰은 목록이 왼쪽이라 0 */
+  const coveredAt = ({ width, height }) => (width > height ? 0 : height * 0.42);
+
+  // 지도가 움직이는 도중에 목록 자리나 창 높이가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
+  const whileMoving = async (what, shot, { start, change, size = { width: 640, height: 360 }, sheet = 0 }) => {
     const page = await open("#/tour/gospel-of-jesus", { phone: true });
     await page.addInitScript(() => {
       const real = performance.now.bind(performance);
@@ -201,32 +217,19 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       window.clockSpeed = (to) => { at = performance.now(); from = real(); speed = to; };
     });
     const clock = (speed) => page.evaluate((to) => window.clockSpeed(to), speed);
-    /** 보이는 지도의 가운데에서 가로 ±160, 세로 ±110 안에 표시가 있는 자리들. 점이 많아 마우스를 옮기지 않고 지도에 바로 알린다 */
-    const marks = (covered = 0) => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
-      const box = c.getBoundingClientRect(), hits = [];
-      const move = (clientX, clientY) => c.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
-      for (let dx = -160; dx <= 160; dx += 4) for (let dy = -110; dy <= 110; dy += 4) {
-        move(box.x + 1, box.y + 1); move(box.x + box.width / 2 + dx, box.y + (box.height - covered) / 2 + dy);
-        if (c.style.cursor === "pointer") hits.push(`${dx},${dy}`);
-      }
-      return hits;
-    }, covered);
-    // 표시의 가장자리는 1px 에도 갈리므로 사방이 다 표시인 안쪽만 견준다
-    const inner = (hits) => hits.filter((h) => { const [x, y] = h.split(",").map(Number); return [[x - 4, y], [x + 4, y], [x, y - 4], [x, y + 4]].every((n) => hits.includes(n.join(","))); });
-    const kept = (want, got) => want.filter((h) => got.includes(h)).length;
     /** 처음부터 해서 바꾸기 바로 전과 다 멈춘 뒤의 표시 자리를 돌려준다 */
     const run = async (speed) => {
-      await page.setViewportSize({ width: 640, height: 360 });
+      await page.setViewportSize(size);
       await page.reload();
       await page.getByRole("button", { name: "투어 재생" }).waitFor();
       await page.waitForTimeout(2000); // 지도가 뜨고 첫 맞춤이 멈출 때까지
       await start(page, () => clock(speed));
       await page.waitForTimeout(1500);
-      const before = await marks();
+      const before = await marks(page, coveredAt(size));
       await change(page);
       await clock(1);
       await page.waitForTimeout(2000);
-      return { before, after: await marks(sheet) };
+      return { before, after: await marks(page, sheet) };
     };
     const still = await run(1), moving = await run(0.03);
     const stop = inner(still.before), want = inner(still.after);
@@ -245,6 +248,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   };
   const moves = [
     ["전체 맞춤 도중 폰을 세우기", "9-moving-turned", { start: wholeView, change: (page) => page.setViewportSize({ width: 360, height: 640 }), sheet: 640 * 0.42 }],
+    ["세운 폰에서 전체 맞춤 도중 창 높이만 바꾸기", "9-moving-height", { start: wholeView, change: (page) => page.setViewportSize({ width: 390, height: 700 }), size: { width: 390, height: 844 }, sheet: 700 * 0.42 }],
     ["전체 맞춤 도중 투어를 재생하고 끝내기", "9-moving-play", { start: wholeView, change: async (page) => { await play(page); await exit(page); } }],
     ["재생의 첫 장소로 가는 도중 끝내기", "9-moving-exit", { start: async (page, slow) => { await slow(); await play(page); }, change: exit }],
   ];
@@ -268,6 +272,68 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     await snap(`9-playing-turned-${width}x${height}${quick ? "-quick" : ""}`, page);
   };
   const turns = [[[360, 640]], [[640, 360]], [[360, 740]], [[390, 844]], [[360, 640], true], [[640, 360], true]];
+
+  // 세운 폰에서 주소창이 접히거나 펴지면 창 높이만 바뀐다. 여정 목록의 높이도 따라 바뀌므로 지도도 그만큼 맞춰야 한다
+  // 이집트는 위아래 30px 안에 다른 표시가 없어, 지도가 옛 높이를 기준으로 남으면(약 30px) 찾지 못한다
+  const NAZARETH = 0, BETHLEHEM = 3, EGYPT = 6, TALL = { width: 390, height: 844 }, LOW = { width: 390, height: 700 };
+  const tour = async () => {
+    const page = await open("#/tour/gospel-of-jesus", { phone: true });
+    await page.getByText(/^사건 \d+개 · 📖/).waitFor();
+    await page.waitForTimeout(2000); // 지도가 뜨고 첫 맞춤이 멈출 때까지
+    return page;
+  };
+  const row = (page, n) => page.locator("[data-open-place]").nth(n).locator("xpath=../..");
+  const pick = async (page, n) => { await row(page, n).click({ position: { x: 5, y: 5 } }); await page.waitForTimeout(1000); };
+  const heightChanges = async () => {
+    const page = await tour();
+    await pick(page, EGYPT);
+    const centered = async (what, size) => ok(`세운 폰에서 ${what} 고른 장소가 보이는 지도의 가운데에 있다`, (await stopAtCenter(page, coveredAt(size))).found);
+    await page.setViewportSize(LOW);
+    await centered("창 높이만 줄어도", LOW);
+    await snap("9-height-low", page);
+    await page.setViewportSize(TALL);
+    await centered("창 높이가 다시 늘어도", TALL);
+    for (const height of [815, 786, 757, 728, 700]) { await page.setViewportSize({ width: 390, height }); await page.waitForTimeout(50); }
+    await centered("창 높이가 잇달아 바뀌어도", LOW);
+  };
+  const heightThenPick = async () => {
+    const page = await tour();
+    await pick(page, NAZARETH);
+    // 창 높이가 바뀐 바로 뒤(지도를 맞추려고 기다리는 동안)에 고른다. 지도는 잇달아 바뀐 크기를 50ms 늦게 따라오므로, 그때 걸리게 화면 높이를 한 프레임 동안 다르게 둔다
+    await row(page, EGYPT).evaluate((el) => addEventListener("resize", () => {
+      const app = document.querySelector("#root").firstElementChild, height = app.style.height;
+      app.style.height = "780px";
+      requestAnimationFrame(() => requestAnimationFrame(() => { app.style.height = height; setTimeout(() => el.click()); }));
+    }, { once: true }));
+    await page.setViewportSize(LOW);
+    ok("세운 폰에서 창 높이가 바뀐 바로 뒤에 다른 장소를 골라도 그 장소가 보이는 지도의 가운데에 있다", (await stopAtCenter(page, coveredAt(LOW))).found);
+  };
+  // 고른 장소를 두고 손으로 지도를 밀어 다른 곳을 본다. 창 높이는 다 민 뒤나 미는 도중에 바뀐다
+  const heightAfterDrag = async () => {
+    const drag = async (during) => {
+      const page = await tour();
+      await pick(page, BETHLEHEM);
+      const picked = await marks(page, coveredAt(TALL));
+      const to = async (from, until) => { for (let d = from; d <= until; d += 10) { await page.mouse.move(200 - d, 260 + d / 2); await page.waitForTimeout(30); } };
+      await page.mouse.move(200, 260); await page.mouse.down();
+      await to(10, 40);
+      if (during) { await page.setViewportSize(LOW); await page.waitForTimeout(600); }
+      await to(50, 80);
+      await page.waitForTimeout(300); // 손을 멈췄다가 떼어 지도가 미끄러지지 않게 한다
+      await page.mouse.up();
+      await page.waitForTimeout(600);
+      const dragged = during ? null : await marks(page, coveredAt(TALL));
+      if (!during) await page.setViewportSize(LOW);
+      await page.waitForTimeout(1000);
+      const after = await marks(page, coveredAt(LOW));
+      await snap(`9-height-drag${during ? "-during" : ""}`, page);
+      return { picked, dragged, after };
+    };
+    const [still, moving] = await Promise.all([drag(false), drag(true)]);
+    const want = inner(still.dragged);
+    ok("세운 폰에서 지도를 손으로 민 뒤 창 높이가 바뀌면 고른 장소로 돌아가지 않고 보던 곳이 그대로 있다", want.length > 3 && kept(want, still.picked) < want.length && kept(want, still.after) === want.length, `민 뒤 ${want.length}곳 · 밀기 전과 같은 ${kept(want, still.picked)}곳 · 높이가 바뀐 뒤 ${kept(want, still.after)}곳`);
+    ok("세운 폰에서 지도를 미는 도중에 창 높이가 바뀌어도 밀기가 끊기지 않고, 손을 떼면 보이는 지도에 맞춰진다", want.length > 3 && kept(want, moving.after) === want.length, `민 뒤에 바꿨을 때 ${want.length}곳 · 도중에 바꿨을 때 ${kept(want, moving.after)}곳`);
+  };
 
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
@@ -318,4 +384,6 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     ok(`${where}: 글을 끝까지 밀어도 창의 이름·장소·닫기가 가리지 않는다`, shown.hidden.length === 0 && Math.abs(shown.left) <= 1, `가린 것: ${shown.hidden.join(" / ")} · 남은 글 ${shown.left}px`);
     await snap(`${shot}-end`, page);
   })]);
+  // 한꺼번에 여는 화면이 더 늘면 느려져 기다리는 시간이 모자란다. 그래서 따로 돌린다
+  await Promise.all([heightChanges(), heightThenPick(), heightAfterDrag()]);
 });
