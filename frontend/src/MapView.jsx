@@ -61,10 +61,14 @@ function fitAll(map, framing, bounds, options) {
   if (zoom != null) moveTo(map, { ...framing.stop, zoom, duration: Math.min(framing.stop.duration, options.duration) })
 }
 
+function isHidden(map) {
+  return map.getContainer().clientWidth === 0
+}
+
 // 맞춤(fit)을 지금 하거나, 지도가 숨어 있으면 slot에 미뤄 둔다. 숨은 지도(display:none)는 크기가 없어 배율과 여백을
 // 정할 수 없다. 미룬 것은 보이게 될 때 isVisible effect가 미끄러지지 않고 바로 한다.
 function fitWhenVisible(map, framing, slot, fit) {
-  if (map.getContainer().clientWidth === 0) framing[slot] = fit
+  if (isHidden(map)) framing[slot] = fit
   else fit(600)
 }
 
@@ -201,11 +205,16 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
 
   // 지도가 보이게 되면 크기를 맞추고, 숨은 동안 미룬 전체 맞춤을 한다. 투어 개요의 재생 단추는 탭 열기와 재생을 한 번에
   // 하므로, 뒤의 정차지 effect가 맞춘 배율을 이어받게 카메라를 옮기는 effect들보다 먼저 한다.
+  // 숨게 되면 가던 목표까지 바로 보낸다. 움직이는 도중에 지도가 작아지면 가운데가 어긋난 채 멈춘다.
   useEffect(() => {
     const map = mapRef.current
-    if (!isVisible || !map) return
-    map.resize()
+    if (!map) return
     const framing = framingRef.current
+    if (!isVisible) {
+      if (framing.goal) map.jumpTo(framing.goal)
+      return
+    }
+    map.resize()
     const fit = framing.places ?? framing.tour
     framing.places = framing.tour = null
     fit?.(0)
@@ -378,8 +387,9 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     // prefers-reduced-motion: 카메라 즉시 점프(ADR-0024 — 재생·수동 이동 공통)
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     framing.stop = { center: [g.lng, g.lat], duration: reduceMotion ? 0 : 400 }
-    // 아직 닿지 않은 맞춤이 있으면 그 배율을 이어받는다
-    moveTo(map, { ...framing.stop, zoom: framing.goal?.zoom ?? map.getZoom() })
+    // 아직 닿지 않은 맞춤이 있으면 그 배율을 이어받는다. 숨어 있으면 바로 옮긴다 — 전체 맞춤과 달리 지도 크기가 필요 없고,
+    // 움직이는 도중에 보이게 되면 크기가 바뀌어 가운데가 어긋난다.
+    moveTo(map, { ...framing.stop, zoom: framing.goal?.zoom ?? map.getZoom(), ...(isHidden(map) && { duration: 0 }) })
   }, [activeStopIdx, mapLoaded, journeyStops, isPlayback, listBeside])
 
   // 비유·기적 소스 데이터(task#249) — 인물/투어 선택과 무관하게 fetch 결과가 오면 1회 반영.

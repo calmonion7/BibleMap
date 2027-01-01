@@ -1,4 +1,4 @@
-// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰, 소개·개요를 본 뒤 여는 여정.
+// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기.
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
 import { drive, walkJourney } from "./lib.mjs";
 
@@ -207,16 +207,19 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   /** 세운 폰에서 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮은 높이. 눕힌 폰은 목록이 왼쪽이라 0 */
   const coveredAt = ({ width, height }) => (width > height ? 0 : height * 0.42);
 
-  // 지도가 움직이는 도중에 목록 자리나 창 높이가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
-  const whileMoving = async (what, shot, { start, change, size = { width: 640, height: 360 }, sheet = 0 }) => {
-    const page = await open("#/tour/gospel-of-jesus", { phone: true });
+  /** 지도의 시계를 늦추거나 멈출 수 있게 한다. 다음에 열 때부터 듣는다. 돌려준 함수에 빠르기(1 이 보통, 0 은 멈춤)를 준다 */
+  const slowable = async (page) => {
     await page.addInitScript(() => {
       const real = performance.now.bind(performance);
       let speed = 1, at = 0, from = 0;
       performance.now = () => at + (real() - from) * speed;
       window.clockSpeed = (to) => { at = performance.now(); from = real(); speed = to; };
     });
-    const clock = (speed) => page.evaluate((to) => window.clockSpeed(to), speed);
+    return (speed) => page.evaluate((to) => window.clockSpeed(to), speed);
+  };
+  // 지도가 움직이는 도중에 목록 자리나 창 높이가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
+  const whileMoving = async (what, shot, { start, change, size = { width: 640, height: 360 }, sheet = 0 }) => {
+    const page = await open("#/tour/gospel-of-jesus", { phone: true }), clock = await slowable(page);
     /** 처음부터 해서 바꾸기 바로 전과 다 멈춘 뒤의 표시 자리를 돌려준다 */
     const run = async (speed) => {
       await page.setViewportSize(size);
@@ -334,37 +337,38 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     ok("지도의 높이가 소수인 세운 폰에서도 지도를 밀면 손을 따라 끝까지 움직인다", want.length > 3 && kept(want, uneven.dragged) === want.length, `높이가 정수일 때 ${want.length}곳 · 소수일 때 ${kept(want, uneven.dragged)}곳`);
   };
 
-  /** 보이는 지도 전체에서 표시가 있는 자리들. 성기게 훑고, 찾은 표시의 둘레만 4px 마다 잰다. 표시가 나오고 세 번 이어서 같을 때까지 기다린다 */
+  /** 보이는 지도 전체에서 지금 표시가 있는 자리들. 성기게 훑고, 찾은 표시의 둘레만 4px 마다 잰다 */
+  const look = (page) => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
+    const box = c.getBoundingClientRect(), hits = new Set();
+    const move = (clientX, clientY) => c.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
+    const hand = (dx, dy) => { move(box.x + 1, box.y + 1); move(box.x + box.width / 2 + dx, box.y + (box.height - covered) / 2 + dy); return c.style.cursor === "pointer"; };
+    const w = Math.floor(box.width / 24) * 12, h = Math.floor((box.height - covered) / 24) * 12;
+    for (let x = -w; x <= w; x += 12) for (let y = -h; y <= h; y += 12) {
+      if (hand(x, y)) for (let dx = x - 12; dx <= x + 12; dx += 4) for (let dy = y - 12; dy <= y + 12; dy += 4) if (hand(dx, dy)) hits.add(`${dx},${dy}`);
+    }
+    return [...hits];
+  }, coveredAt(page.viewportSize()));
+  /** 표시가 나오고 세 번 이어서 같을 때까지 기다려, 멈춘 지도의 표시 자리를 돌려준다 */
   const settled = async (page) => {
-    const look = () => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
-      const box = c.getBoundingClientRect(), hits = new Set();
-      const move = (clientX, clientY) => c.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
-      const hand = (dx, dy) => { move(box.x + 1, box.y + 1); move(box.x + box.width / 2 + dx, box.y + (box.height - covered) / 2 + dy); return c.style.cursor === "pointer"; };
-      const w = Math.floor(box.width / 24) * 12, h = Math.floor((box.height - covered) / 24) * 12;
-      for (let x = -w; x <= w; x += 12) for (let y = -h; y <= h; y += 12) {
-        if (hand(x, y)) for (let dx = x - 12; dx <= x + 12; dx += 4) for (let dy = y - 12; dy <= y + 12; dy += 4) if (hand(dx, dy)) hits.add(`${dx},${dy}`);
-      }
-      return [...hits];
-    }, coveredAt(page.viewportSize()));
-    let hits = await look();
+    let hits = await look(page);
     for (let i = 0, same = 0; i < 40 && same < 2; i++) {
       await page.waitForTimeout(400);
-      const now = await look();
+      const now = await look(page);
       same = now.length && now.join(" ") === hits.join(" ") ? same + 1 : 0;
       hits = now;
     }
     return hits;
   };
+  /** 인물의 장소 응답이 온 뒤, 멈춘 지도의 표시 자리 */
+  const placed = async (page) => {
+    await page.waitForFunction((re) => performance.getEntriesByType("resource").some((e) => new RegExp(re).test(e.name)), places.source);
+    return settled(page);
+  };
+  const press = (page, name) => page.getByRole("button", { name, exact: true }).click();
+  const same = (what, want, got) => ok(what, want.length > 3 && kept(want, got) === want.length, `견줄 곳 ${want.length} · 같은 곳 ${kept(want, got)}`);
   // 소개·개요·연표를 보는 동안 지도는 숨어 있어 크기가 없다. 그동안 온 응답으로 정한 전체 맞춤도, 여정을 열면 바로 연 지도와 같은 자리와 배율이어야 한다
   const hiddenFirst = async (phone) => {
     const where = phone ? "세운 폰" : "컴퓨터", shot = `11-hidden-${phone ? "phone" : "wide"}`;
-    const press = (page, name) => page.getByRole("button", { name, exact: true }).click();
-    const same = (what, want, got) => ok(`${where}: ${what}`, want.length > 3 && kept(want, got) === want.length, `견줄 곳 ${want.length} · 같은 곳 ${kept(want, got)}`);
-    /** 인물의 장소 응답이 온 뒤, 멈춘 지도의 표시 자리 */
-    const placed = async (page) => {
-      await page.waitForFunction((re) => performance.getEntriesByType("resource").some((e) => new RegExp(re).test(e.name)), places.source);
-      return settled(page);
-    };
     const direct = async (hash) => inner(await placed(await open(hash, { phone })));
     const david = direct("#/person/david");
     /** 인물 목록에서 다윗을 골라 소개를 연다 */
@@ -391,7 +395,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       await page.waitForTimeout(3000);
       await press(page, "여정");
       const whole = await placed(page);
-      same("소개를 3초 본 뒤 여정을 열면 바로 연 여정과 표시 자리가 같다", await david, whole);
+      same(`${where}: 소개를 3초 본 뒤 여정을 열면 바로 연 여정과 표시 자리가 같다`, await david, whole);
       await snap(shot, page);
       // 손으로 옮겨 둔 지도는 탭을 오가도 다시 맞추지 않는다
       const box = await page.locator("canvas.maplibregl-canvas").boundingBox(), x = box.x + box.width / 2, y = box.y + 200;
@@ -410,7 +414,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     const straight = async () => {
       const page = await intro();
       await press(page, "여정");
-      same("소개에서 곧바로 여정을 열어도 바로 연 여정과 표시 자리가 같다", await david, await placed(page));
+      same(`${where}: 소개에서 곧바로 여정을 열어도 바로 연 여정과 표시 자리가 같다`, await david, await placed(page));
     };
     const lateAnswer = async () => {
       let release;
@@ -420,7 +424,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       await page.getByText("다윗의 여정", { exact: true }).waitFor();
       await page.waitForTimeout(1000);
       release();
-      same("여정을 연 뒤에 장소 응답이 와도 바로 연 여정과 표시 자리가 같다", await david, await placed(page));
+      same(`${where}: 여정을 연 뒤에 장소 응답이 와도 바로 연 여정과 표시 자리가 같다`, await david, await placed(page));
     };
     // 연결이 끊긴 것으로 한다. 응답이 아예 없으므로 「실패한 요청이 없다」는 단언은 그대로 둔다
     const failedAnswer = async () => {
@@ -431,7 +435,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       await page.getByRole("button", { name: "사울 ↗", exact: true }).first().click();
       await arrived;
       await page.getByText("사울의 여정", { exact: true }).waitFor();
-      same("장소 응답이 한 번 실패한 뒤 다른 인물을 고르면 그 인물의 여정에 맞는다", await direct(new URL(page.url()).hash), await settled(page));
+      same(`${where}: 장소 응답이 한 번 실패한 뒤 다른 인물을 고르면 그 인물의 여정에 맞는다`, await direct(new URL(page.url()).hash), await settled(page));
     };
     const tours = async () => {
       const page = await open("#/tour/gospel-of-jesus", { phone });
@@ -440,19 +444,103 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       const viewed = async () => {
         const page = await overview();
         await press(page, "여정");
-        same("투어의 개요를 본 뒤 여정을 열면 바로 연 투어와 표시 자리가 같다", whole, await settled(page));
+        same(`${where}: 투어의 개요를 본 뒤 여정을 열면 바로 연 투어와 표시 자리가 같다`, whole, await settled(page));
         await snap(`${shot}-tour`, page);
       };
       const playedThere = async () => {
         const page = await overview();
         const hits = await played(page);
-        same("투어의 개요에서 재생하면 여정에서 재생한 것과 표시 자리가 같다", playing, hits);
+        same(`${where}: 투어의 개요에서 재생하면 여정에서 재생한 것과 표시 자리가 같다`, playing, hits);
         ok(`${where}: 투어의 개요에서 재생하면 첫 장소가 보이는 지도의 가운데에 있다`, inner(hits).includes("0,0"));
         await snap(`${shot}-play`, page);
       };
       await Promise.all([viewed(), playedThere()]);
     };
     await Promise.all([afterIntro(), straight(), lateAnswer(), failedAnswer(), tours()]);
+  };
+
+  // 여정에서 고른 장소는 다른 탭이나 화면에 갔다가 돌아와도 보이는 지도의 가운데에 있다. 숨은 지도는 작아지므로(400×300), 움직이는 도중에 숨거나 보이게 되면 가운데가 어긋난다
+  const pickedThenAway = async (phone) => {
+    const where = phone ? "세운 폰" : "컴퓨터", shot = `12-away-${phone ? "phone" : "wide"}`, ZIKLAG = 8;
+    /** 투어의 여정을 열고 시계를 멈출 수 있게 한 뒤, 첫 맞춤이 끝나기를 기다린다 */
+    const opened = async () => {
+      const page = await open("#/tour/gospel-of-jesus", { phone }), clock = await slowable(page);
+      await page.reload();
+      await page.getByText(/^사건 \d+개 · 📖/).waitFor();
+      await settled(page);
+      return { page, clock };
+    };
+    /** 연표에 갔다가 여정으로 돌아온다. there 는 연표에서 할 일 */
+    const viaTimeline = async (page, there = async () => {}) => { await press(page, "연표"); await page.waitForURL(/\/timeline$/); await there(); await press(page, "여정"); };
+    // 떠나지 않고 고른 장소가 가운데에 멈춘 지도. 나머지는 이것과 표시 자리를 견준다. 둘레에 표시가 많은 곳을 골라야 다른 장소가 가운데에 온 것과 가려진다
+    const stayed = async (page, n, name) => {
+      await pick(page, n);
+      const hits = inner(await settled(page));
+      ok(`${where}: 고른 ${name}이 보이는 지도의 가운데에 있다`, hits.includes("0,0"));
+      return hits;
+    };
+    const bethlehem = opened().then(({ page }) => stayed(page, BETHLEHEM, "베들레헴"));
+    const ziklag = open("#/person/david", { phone }).then(async (page) => { await placed(page); return stayed(page, ZIKLAG, "시글락"); });
+    const still = async (what, page, want = bethlehem) => same(`${where}: ${what} 고른 장소가 그대로 가운데에 있다`, await want, await settled(page));
+    const onTheWay = async (what, page) => { const now = await look(page), want = await bethlehem; ok(`${where}: ${what} 때 지도는 고른 장소에 있지 않다`, kept(want, now) < want.length, `견줄 곳 ${want.length} · 같은 곳 ${kept(want, now)}`); };
+
+    // 다른 화면에 갔다가 뒤로 오면 지도가 새로 만들어진다
+    const comeBack = async (wait) => {
+      const { page } = await opened();
+      await pick(page, BETHLEHEM);
+      await press(page, "개요");
+      await press(page, "성경책");
+      await page.waitForURL(/#\/books$/);
+      await page.goBack();
+      await page.waitForURL(/#\/tour\/gospel-of-jesus$/);
+      await page.waitForTimeout(wait);
+      await press(page, "여정");
+      await still(`개요에서 다른 화면에 갔다가 뒤로 와 ${wait ? "2초 뒤에" : "곧바로"} 여정을 열어도`, page);
+      await snap(`${shot}-${wait}`, page);
+    };
+    const leaveMoving = async () => {
+      const { page, clock } = await opened();
+      await clock(0);
+      await pick(page, BETHLEHEM);
+      await onTheWay("장소를 고르고 곧바로 연표로 갈", page);
+      await viaTimeline(page, async () => { await clock(1); await page.waitForTimeout(1000); }); // 남은 움직임이 연표에 있는 동안 끝날 만큼
+      await still("지도가 움직이는 도중에 연표에 갔다 와도", page);
+      await snap(`${shot}-moving`, page);
+    };
+    // 재생하다가 연표로 가면 재생이 끝나고, 숨은 지도가 앞서 고른 장소로 돌아간다. 그 도중에 여정을 연다
+    const leavePlaying = async (event) => {
+      const { page, clock } = await opened();
+      await pick(page, BETHLEHEM);
+      await play(page);
+      await press(page, "일시정지");
+      await page.waitForTimeout(1000); // 첫 장소에 닿을 때까지
+      await onTheWay(`재생하다가 연표로 가 ${event ? "사건을 열" : "곧바로 돌아올"}`, page);
+      await clock(0);
+      await viaTimeline(page, event && (async () => {
+        await page.getByText(event, { exact: true }).filter({ visible: true }).first().click();
+        await page.locator('[data-node-sheet-open="true"]').waitFor();
+        await page.goBack();
+        await page.locator('[data-node-sheet-open="false"]').waitFor();
+      }));
+      await clock(1);
+      await still(`재생하다가 연표에 가 ${event ? "사건을 열었다 닫고" : "곧바로"} 돌아와도 앞서`, page);
+    };
+    // 인물의 장소 응답을 잡아 두었다가, 연표에 있는 동안이나 여정으로 돌아온 뒤에 보낸다
+    const lateAnswer = async (hidden) => {
+      const page = await open("#/", { phone, worker: false });
+      let release;
+      const held = new Promise((r) => { release = r; });
+      await page.route(places, async (route) => { await held; await route.continue(); });
+      await page.getByRole("button", { name: /다윗/ }).first().click();
+      await press(page, "여정");
+      await page.getByText("다윗의 여정", { exact: true }).waitFor();
+      await row(page, ZIKLAG).click({ position: { x: 5, y: 5 } });
+      const answer = async () => { const arrived = page.waitForResponse(places); release(); await arrived; await page.waitForTimeout(500); };
+      await viaTimeline(page, hidden ? answer : undefined);
+      if (!hidden) await answer();
+      await still(`연표에 ${hidden ? "있는 동안" : "갔다 온 뒤에"} 장소 응답이 와도`, page, ziklag);
+    };
+    await Promise.all([comeBack(0), comeBack(2000), leaveMoving(), leavePlaying(), leavePlaying("동방박사의 경배"), lateAnswer(true), lateAnswer(false)]);
   };
 
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
@@ -508,4 +596,6 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   await Promise.all([heightChanges(), heightThenPick(), heightAfterDrag()]);
   await hiddenFirst(true);
   await hiddenFirst(false);
+  await pickedThenAway(true);
+  await pickedThenAway(false);
 });
