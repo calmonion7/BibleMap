@@ -357,14 +357,17 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     if (slow) { await listed(page); await clock(1); }
     return page;
   };
-  /** 지도가 멈춘 뒤의 표시 자리. 지도가 늦게 떠 표시가 아직 없었으면, 나온 뒤에 한 번 더 기다렸다가 본다 */
+  /** 지도가 멈춘 뒤의 표시 자리. 지도가 뜨는 때는 컴퓨터가 바쁜 만큼 늦어지므로 시간으로 짐작하지 않고, 두 번 이어 재서 같아야 멈춘 것으로 본다 */
   const settled = async (page) => {
-    for (let i = 0, late = false; ; i++) {
-      await page.waitForTimeout(2000);
-      const marks = await allMarks(page);
-      if (i === 15 || (marks.at.length && !late)) return marks;
-      late = !marks.at.length;
+    for (let i = 0, before = ""; i < 40; i++) {
+      // 전체 맞춤(600ms)보다 길게 쉬고, 그리기가 밀려 그대로인 것을 멈춤으로 보지 않게 두 번 그려질 때까지 기다린다
+      await page.waitForTimeout(700);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const marks = await allMarks(page), now = JSON.stringify(marks);
+      if (marks.at.length && now === before) return marks;
+      before = now;
     }
+    throw new Error("지도가 멈추지 않았거나 지도 안에 표시가 하나도 없다");
   };
   // 다니엘의 장소는 가로로 길어, 목록이 나타나기 전의 폭에 맞추면 양 끝이 지도 밖으로 나간다. 다윗은 멀리 떨어진 한 곳을 맞춤에서 빼므로 자리만 견준다
   const personOrders = async (size) => {
@@ -381,6 +384,15 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
       sameMarks(`${where} 장소가 먼저 와 지도가 움직이는 도중에 여정이 와도`, after, during);
       sameMarks(`${where} 장소가 먼저 와 지도가 멈춘 뒤에 여정이 와도`, after, still);
     }
+  };
+  /** 다음에 여는 화면부터 그리기를 붙잡는다. 지도는 그리기 차례가 와야 뜨므로, 목록보다 늦게 뜬다. 목록이 나온 뒤 ms 가 지나면 푸는 함수를 돌려준다 */
+  const holdFrames = async (page) => {
+    await page.addInitScript(() => {
+      const real = window.requestAnimationFrame.bind(window), held = [];
+      window.requestAnimationFrame = (draw) => held.push(draw);
+      window.releaseFrames = () => { window.requestAnimationFrame = real; held.splice(0).forEach((draw) => real(draw)); };
+    });
+    return (ms) => page.evaluate((ms) => { setTimeout(window.releaseFrames, ms); }, ms);
   };
   const tourOrders = async (size) => {
     const where = `${size.join("×")} 투어:`, hash = "#/tour/gospel-of-jesus";
@@ -406,12 +418,12 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   const zoomedTurns = async () => {
     const page = await open("#/person/daniel", { phone: true });
     await listed(page);
-    await page.waitForTimeout(2000);
+    await settled(page);
     await page.locator("[data-open-place]").first().locator("xpath=../..").click({ position: { x: 5, y: 5 } });
     const whole = await stopAtCenter(page, 844 * 0.42);
     const canvas = page.locator("canvas.maplibregl-canvas");
-    for (let i = 0; i < 2; i++) { await canvas.press("Equal"); await page.waitForTimeout(600); }
-    const spread = async () => (await allMarks(page)).at.length;
+    for (let i = 0; i < 2; i++) { await canvas.press("Equal"); await settled(page); }
+    const spread = async () => (await settled(page)).at.length;
     const zoomed = await spread();
     await page.setViewportSize({ width: 844, height: 390 });
     const turned = await stopAtCenter(page);
@@ -420,8 +432,21 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     ok("인물의 지도를 확대하고 폰을 돌렸다 세워도 고른 장소가 가운데에 있고 표시가 확대한 그대로다", whole.found && turned.found && back.found && after === zoomed, `가운데 ${whole.found}·${turned.found}·${back.found} · 표시 ${zoomed}곳 → ${after}곳`);
   };
 
+  // 바쁜 컴퓨터에서는 지도가 목록보다 한참 늦게 떠 그때부터 맞추기 시작한다. 그래도 같은 자리에 멈추고, 움직이는 도중에 재지 않는다
+  const drawsLate = async () => {
+    const [plain, late] = await Promise.all([false, true].map(async (hold) => {
+      const page = await open("favicon.svg");
+      const release = hold && (await holdFrames(page));
+      await page.goto(`${BASE}/#/tour/gospel-of-jesus`);
+      await listed(page);
+      if (hold) await release(1600);
+      return settled(page);
+    }));
+    sameMarks("1280×820 투어: 지도가 목록보다 늦게 떠도", plain, late);
+  };
+
   const sizes = [[1280, 820], [640, 360]];
-  await Promise.all([...sizes.flatMap((size) => [personOrders(size), tourOrders(size), journeyFails(size)]), zoomedTurns()]);
+  await Promise.all([...sizes.flatMap((size) => [personOrders(size), tourOrders(size), journeyFails(size)]), drawsLate(), zoomedTurns()]);
 
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
