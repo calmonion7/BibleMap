@@ -58,7 +58,14 @@ function fitTo(map, bounds, options) {
 function fitAll(map, framing, bounds, options) {
   if (!framing.stop) { fitTo(map, bounds, options); return }
   const zoom = map.cameraForBounds(bounds, options)?.zoom
-  if (zoom != null) moveTo(map, { ...framing.stop, zoom })
+  if (zoom != null) moveTo(map, { ...framing.stop, zoom, duration: Math.min(framing.stop.duration, options.duration) })
+}
+
+// 맞춤(fit)을 지금 하거나, 지도가 숨어 있으면 slot에 미뤄 둔다. 숨은 지도(display:none)는 크기가 없어 배율과 여백을
+// 정할 수 없다. 미룬 것은 보이게 될 때 isVisible effect가 미끄러지지 않고 바로 한다.
+function fitWhenVisible(map, framing, slot, fit) {
+  if (map.getContainer().clientWidth === 0) framing[slot] = fit
+  else fit(600)
 }
 
 export default function MapView({ onSelectNode, selectedNode, personId, pmEnabled = false, isVisible, journeyStops, activeStopIdx, onStopSelect, onOpenPlace, playbackIdx = null, listBeside = true, shortPhone = false }) {
@@ -73,7 +80,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
   // stop = 고른 정차지의 카메라, goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
-  const framingRef = useRef({ stop: null, goal: null })
+  // places·tour = 숨은 동안 미룬 전체 맞춤(fitWhenVisible). 투어의 연표에서 사건을 눌렀다 닫아도 투어의 것이 남게 칸을 나눈다.
+  const framingRef = useRef({ stop: null, goal: null, places: null, tour: null })
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
   const [noLocation, setNoLocation] = useState(false) // 선택 노드의 /places가 빈 배열일 때 안내
@@ -153,7 +161,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (popupRef.current) { popupRef.current.remove(); popupRef.current = null }
       expandPlaceRef.current = null
       expandedPlaceRef.current = null
-      framingRef.current = { stop: null, goal: null }
+      framingRef.current = { stop: null, goal: null, places: null, tour: null }
       mapRef.current = null
       setMapLoaded(false)
       sizes.disconnect()
@@ -190,6 +198,18 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       clearTimeout(timer)
     }
   }, [mapLoaded, isPlayback, listBeside, shortPhone])
+
+  // 지도가 보이게 되면 크기를 맞추고, 숨은 동안 미룬 전체 맞춤을 한다. 투어 개요의 재생 단추는 탭 열기와 재생을 한 번에
+  // 하므로, 뒤의 정차지 effect가 맞춘 배율을 이어받게 카메라를 옮기는 effect들보다 먼저 한다.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!isVisible || !map) return
+    map.resize()
+    const framing = framingRef.current
+    const fit = framing.places ?? framing.tour
+    framing.places = framing.tour = null
+    fit?.(0)
+  }, [isVisible, mapLoaded])
 
   useEffect(() => {
     if (!mapLoaded) return
@@ -235,44 +255,47 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
         // 아직 안 펼친 primary(=검색·사이드패널 선택)만 적당한 줌으로 가져온 뒤 "정착된 줌"에서
         // 펼친다(R을 정착 줌에서 계산해야 화면 밖으로 안 날아간다 — task 15에서 어긋났던 지점).
         // 인물/집단 선택은 isPrimary가 없으므로 전체 장소만 한눈에 보여준다(기존 거동).
-        const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
-        const sheet = Math.round(window.innerHeight * (SHEET_VH / 100))
-        // personId 탐험 중: selectedNode가 Place면 그 장소를 primary로 강조, 아니면 isPrimary 폴백
-        const primary = personId
-          ? (places.find((p) => p.id === selectedNode) || places.find((p) => p.isPrimary))
-          : places.find((p) => p.isPrimary)
+        const fit = (duration) => {
+          const isMobile = window.innerWidth <= MOBILE_BREAKPOINT
+          const sheet = Math.round(window.innerHeight * (SHEET_VH / 100))
+          // personId 탐험 중: selectedNode가 Place면 그 장소를 primary로 강조, 아니면 isPrimary 폴백
+          const primary = personId
+            ? (places.find((p) => p.id === selectedNode) || places.find((p) => p.isPrimary))
+            : places.find((p) => p.isPrimary)
 
-        if (primary && expandedPlaceRef.current?.id !== primary.id) {
-          // 검색·사이드패널 선택 — 화면 밖일 수 있으니 적당한 줌으로 가져온 뒤 정착 후 펼침.
-          // moveend는 카메라가 안 움직이면 미발화하므로 폴백 타이머(700ms)로 보장, fired로 단발.
-          // (공유 source 동시 setData 충돌 회피 — radial-ring 회고)
-          let fired = false
-          const runExpand = () => {
-            if (fired) return
-            fired = true
-            if (autoExpandTimer) { clearTimeout(autoExpandTimer); autoExpandTimer = null }
-            if (moveEndHandler) { map.off('moveend', moveEndHandler); moveEndHandler = null }
-            if (mapRef.current === map && expandedPlaceRef.current?.id !== primary.id) {
-              expandPlaceRef.current?.(primary.id, primary.lng, primary.lat)
+          if (primary && expandedPlaceRef.current?.id !== primary.id) {
+            // 검색·사이드패널 선택 — 화면 밖일 수 있으니 적당한 줌으로 가져온 뒤 정착 후 펼침.
+            // moveend는 카메라가 안 움직이면 미발화하므로 폴백 타이머(700ms)로 보장, fired로 단발.
+            // (공유 source 동시 setData 충돌 회피 — radial-ring 회고)
+            let fired = false
+            const runExpand = () => {
+              if (fired) return
+              fired = true
+              if (autoExpandTimer) { clearTimeout(autoExpandTimer); autoExpandTimer = null }
+              if (moveEndHandler) { map.off('moveend', moveEndHandler); moveEndHandler = null }
+              if (mapRef.current === map && expandedPlaceRef.current?.id !== primary.id) {
+                expandPlaceRef.current?.(primary.id, primary.lng, primary.lat)
+              }
             }
+            moveEndHandler = runExpand
+            map.once('moveend', moveEndHandler)
+            autoExpandTimer = setTimeout(runExpand, 700)
+            // 링(반경 ~80px)+라벨(오른쪽으로 뻗음) 여유 패딩 + 단일 장소 과도 확대 방지(maxZoom 7).
+            const padding = isMobile
+              ? { top: 100, bottom: sheet + 120, left: 90, right: 120 }
+              : 140
+            fitTo(map, bounds, { padding: clampPadding(map, padding), maxZoom: 7, duration })
+          } else if (!primary) {
+            // 인물/집단 — 전체 장소를 한눈에. 모바일은 하단 시트/상단 네비만큼 패딩. 낮은 화면은 목록이 왼쪽이라 데스크톱과 같다.
+            const padding = isMobile && !isShortScreen(window.innerWidth, window.innerHeight)
+              ? { top: 70, bottom: sheet + 20, left: 40, right: 40 }
+              : 80
+            // outlier(원거리 장소)는 프레이밍에서 제외 — 근접 무리가 뭉치지 않게(마커는 그대로 렌더).
+            fitAll(map, framingRef.current, coreBounds(places) || bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration })
           }
-          moveEndHandler = runExpand
-          map.once('moveend', moveEndHandler)
-          autoExpandTimer = setTimeout(runExpand, 700)
-          // 링(반경 ~80px)+라벨(오른쪽으로 뻗음) 여유 패딩 + 단일 장소 과도 확대 방지(maxZoom 7).
-          const padding = isMobile
-            ? { top: 100, bottom: sheet + 120, left: 90, right: 120 }
-            : 140
-          fitTo(map, bounds, { padding: clampPadding(map, padding), maxZoom: 7, duration: 600 })
-        } else if (!primary) {
-          // 인물/집단 — 전체 장소를 한눈에. 모바일은 하단 시트/상단 네비만큼 패딩. 낮은 화면은 목록이 왼쪽이라 데스크톱과 같다.
-          const padding = isMobile && !isShortScreen(window.innerWidth, window.innerHeight)
-            ? { top: 70, bottom: sheet + 20, left: 40, right: 40 }
-            : 80
-          // outlier(원거리 장소)는 프레이밍에서 제외 — 근접 무리가 뭉치지 않게(마커는 그대로 렌더).
-          fitAll(map, framingRef.current, coreBounds(places) || bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
+          // primary가 이미 펼쳐져 있으면(마커 클릭으로 현재 줌에서 펼친 경우) 카메라를 건드리지 않는다.
         }
-        // primary가 이미 펼쳐져 있으면(마커 클릭으로 현재 줌에서 펼친 경우) 카메라를 건드리지 않는다.
+        fitWhenVisible(map, framingRef.current, 'places', fit)
       })
       .catch((e) => {
         if (e?.name !== 'AbortError' && mapRef.current === map) { setError(true); setNoLocation(false) }
@@ -280,6 +303,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
 
     return () => {
       ctrl.abort()
+      framingRef.current.places = null
       if (moveEndHandler) map.off('moveend', moveEndHandler)
       if (autoExpandTimer) clearTimeout(autoExpandTimer)
     }
@@ -304,12 +328,15 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           (b, s) => b.extend([s.lng, s.lat]),
           new maplibregl.LngLatBounds([coord[0].lng, coord[0].lat], [coord[0].lng, coord[0].lat]),
         )
-        const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
-        const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
         framingRef.current.stop = null // 앞 여정에서 고른 것 — 지금 고른 것은 뒤의 정차지 effect가 옮긴다
-        fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
+        fitWhenVisible(map, framingRef.current, 'tour', (duration) => {
+          const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
+          const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
+          fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration })
+        })
       }
     }
+    return () => { framingRef.current.tour = null }
   }, [journeyStops, mapLoaded, personId])
 
   // 재생 점진 경로선(task#223) — 현재 정차지까지의 좌표만 그려 진행에 따라 선이 자라난다.
@@ -370,10 +397,6 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.setLayoutProperty('pm-circle', 'visibility', pmEnabled && pmVisible ? 'visible' : 'none')
     map.setFilter('pm-circle', pmFilter === 'all' ? null : ['==', ['get', 'type'], pmFilter])
   }, [pmEnabled, pmVisible, pmFilter, mapLoaded])
-
-  useEffect(() => {
-    if (isVisible && mapRef.current) mapRef.current.resize()
-  }, [isVisible, mapLoaded])
 
   // 위치 없는 비유·기적 건수(task#251) — placeId·직접 좌표 둘 다 없어 지도에 못 얹는 항목.
   // 연표(TimelineView)는 전건을 노출하므로 지도↔연표 커버리지 간극을 이 수치로 명시화한다.
