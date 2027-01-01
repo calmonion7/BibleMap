@@ -71,7 +71,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
   // stop = 고른 정차지의 카메라, goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
-  // fit = 장소 응답의 맞춤 { run, width: 맞춘 때의 지도 폭 }. 여정이 와 목록 때문에 폭이 달라졌으면 여정 effect가 다시 부른다.
+  // fit = 장소 응답의 맞춤 { run, width: 맞춘 때의 지도 폭 }. 인물이든 투어든 이것이 있으면 카메라는 장소 응답의 것이다 —
+  // 여정이 와 목록 때문에 폭이 달라졌으면 여정 effect가 다시 부른다.
   const framingRef = useRef({ stop: null, goal: null, fit: null })
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
@@ -278,10 +279,19 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.getSource('journey-stops-source').setData(buildJourneyStopsGeoJSON(stops))
     map.getSource('journey-active-source').setData(EMPTY_GEOJSON) // 새 인물 선택 시 강조 초기화
 
-    // 투어 모드(personId 없음)는 places fetch가 프레이밍을 안 하므로 여기서 정차지에 맞춘다.
-    // 인물 모드는 places effect가 맞춘다 — 맞춘 뒤에 이 여정의 목록 때문에 지도 폭이 바뀌었을 때만 다시 맞춘다.
+    // 장소 응답이 이미 맞췄으면(인물, 장소를 고른 투어) 이 여정의 목록 때문에 지도 폭이 바뀌었을 때만 그 맞춤을 다시 한다.
     // 폭이 그대로면(세운 폰, 목록이 이미 떠 있던 때) 사용자가 그사이 옮긴 지도를 건드리지 않는다.
-    if (!personId) {
+    // 맞춘 것이 없는 투어는 여기서 정차지 전체에 맞춘다 — 고른 장소의 응답이 뒤에 오면 places effect가 그 장소로 옮긴다.
+    const { fit } = framingRef.current
+    if (fit) {
+      const width = map.getContainer().clientWidth
+      if (fit.width !== width) {
+        fit.width = width
+        framingRef.current.stop = null // 앞 여정에서 고른 것 — 지금 고른 것은 뒤의 정차지 effect가 옮긴다
+        map.resize() // 좌표 없는 여정에서 넘어와 숨었던 지도가 나타날 때는 위의 크기 effect가 돌지 않는다
+        fit.run(true)
+      }
+    } else if (!personId) {
       const coord = stops.filter((s) => s.lng != null && s.lat != null)
       if (coord.length > 0) {
         const bounds = coord.reduce(
@@ -290,17 +300,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
         )
         const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
         const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
-        framingRef.current.stop = null // 앞 여정에서 고른 것 — 지금 고른 것은 뒤의 정차지 effect가 옮긴다
-        fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
-      }
-    } else {
-      const { fit } = framingRef.current
-      const width = map.getContainer().clientWidth
-      if (fit && fit.width !== width) {
-        fit.width = width
         framingRef.current.stop = null // 위와 같다
-        map.resize() // 좌표 없는 여정에서 넘어와 숨었던 지도가 나타날 때는 위의 크기 effect가 돌지 않는다
-        fit.run(true)
+        fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
       }
     }
   }, [journeyStops, mapLoaded, personId])
