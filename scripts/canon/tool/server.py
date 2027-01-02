@@ -8,7 +8,10 @@
   SCENE_TOOL_USERS=you@example.com python3 scripts/canon/tool/server.py
 
 환경변수:
-  SCENE_TOOL_USERS        쉼표로 허용 이메일. `Cf-Access-Authenticated-User-Email`이 이 목록에 없으면 403.
+  SCENE_TOOL_USERS        쉼표로 허용 이메일. `Cf-Access-Authenticated-User-Email`이 이 목록에 있으면 통과한다.
+                          루프백에 붙을 때만 쓴다.
+  SCENE_TOOL_TOKEN        토큰. `X-Scene-Token` 헤더나 `?t=`가 이것과 같으면 통과하고 `by=phone`.
+  SCENE_TOOL_BIND         붙을 주소(기본 127.0.0.1). 루프백 밖이면 SCENE_TOOL_TOKEN이 있어야 한다.
   SCENE_TOOL_DEV=1        헤더 없이 통과하고 `by=dev` (로컬 스모크 전용).
   SCENE_TOOL_FAKE_GEN=1   GPU 대신 자리표시 PNG를 곁파일 규약대로 써 넣는다 (스모크 전용).
   SCENE_TOOL_SCENES_DIR   명세 폴더를 갈아끼운다 (스모크가 실제 명세를 건드리지 않게).
@@ -51,6 +54,7 @@ FAKE = os.environ.get("SCENE_TOOL_FAKE_GEN") == "1"
 FAKE_DELAY = float(os.environ.get("SCENE_TOOL_FAKE_DELAY", "0"))   # 스모크가 취소를 재려고 쓴다
 VENV = os.environ.get("SCENE_TOOL_VENV", "/Users/calmonion/.local/biblemap-imggen/.venv314/bin/python")
 BIND = os.environ.get("SCENE_TOOL_BIND", "127.0.0.1")
+LOOPBACK = BIND == "127.0.0.1"
 TOKEN = os.environ.get("SCENE_TOOL_TOKEN", "")
 
 # 폴더를 갈아끼운다 — 1/2의 스크립트를 고치지 않고 **부르는 쪽에서** 상수를 바꾼다.
@@ -220,8 +224,9 @@ class H(BaseHTTPRequestHandler):
 
     # -- 도우미 --
     def who(self):
+        # 이메일은 Access가 앞에 있는 루프백에서만 본다(ADR 260905-104910 4항). 그 밖에서는 토큰만 받는다.
         e = self.headers.get("Cf-Access-Authenticated-User-Email")
-        if e and e in USERS:
+        if LOOPBACK and e and e in USERS:
             return e
         # 토큰 자물쇠 — Access가 앞에 없는 경로(같은 망의 폰)에서 쓴다.
         # 비교는 hmac.compare_digest로 — 문자열 == 는 앞자리부터 새어 나간다.
@@ -269,7 +274,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, open(os.path.join(HERE, "index.html"), "rb").read(),
                              "text/html; charset=utf-8")
         if self.who() is None:
-            return self.send(403, {"error": "Cf-Access-Authenticated-User-Email 헤더가 없거나 허용 목록에 없다"})
+            return self.send(403, {"error": "허용된 로그인이나 맞는 토큰이 없다"})
         try:
             return self.dispatch(method, path)
         except FileNotFoundError as e:
@@ -664,14 +669,15 @@ def main():
     if not USERS and not DEV and not TOKEN:
         sys.exit("SCENE_TOOL_USERS · SCENE_TOOL_TOKEN · SCENE_TOOL_DEV=1 중 하나는 있어야 한다")
     threading.Thread(target=worker, daemon=True).start()
-    if BIND != "127.0.0.1" and not TOKEN and not USERS:  # noqa: SIM102 — 위 가드와 뜻이 다르다
+    if not LOOPBACK and not TOKEN:  # noqa: SIM102 — 위 가드와 뜻이 다르다
         # 이 도구는 GPU를 돌리고 명세를 고친다. 자물쇠 없이 망에 내놓지 않는다.
-        sys.exit("SCENE_TOOL_BIND가 루프백 밖이면 SCENE_TOOL_TOKEN이나 SCENE_TOOL_USERS가 있어야 한다")
-    if BIND != "127.0.0.1" and DEV:
+        sys.exit("SCENE_TOOL_BIND가 루프백 밖이면 SCENE_TOOL_TOKEN이 있어야 한다")
+    if not LOOPBACK and DEV:
         sys.exit("SCENE_TOOL_DEV=1은 루프백에서만 쓴다 — 망에 내놓으면 아무나 들어온다")
     srv = Srv((BIND, PORT), H)
+    allow = f"허용 {USERS or '—'} · " if LOOPBACK else ""
     print(f"장면 승인 도구 · http://{BIND}:{PORT}  "
-          f"(허용 {USERS or '—'} · 토큰 {'있음' if TOKEN else '없음'} · DEV={int(DEV)} · FAKE_GEN={int(FAKE)})",
+          f"({allow}토큰 {'있음' if TOKEN else '없음'} · DEV={int(DEV)} · FAKE_GEN={int(FAKE)})",
           flush=True)
     try:
         srv.serve_forever()
