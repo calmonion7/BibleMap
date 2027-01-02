@@ -103,12 +103,10 @@ function SceneSvg({ Scene, width, height, reduce, letterLast, note, color }) {
     <svg
       ref={svgRef}
       viewBox="0 0 120 64"
-      width={width}
-      height={height ?? (typeof width === 'number' ? Math.round(width * 64 / 120) : undefined)}
       // .symbol-draw가 아니라 .scene-draw(--dur-draw-scene, task#303 S1) — personSymbols/bookSymbols와
       // draw-on 속도를 분리한 장면 전용 토큰(index.css 참조).
       className={reduce ? undefined : 'scene-draw'}
-      style={{ display: 'block' }}
+      style={{ display: 'block', width, height: height ?? (typeof width === 'number' ? Math.round(width * 64 / 120) : undefined) }}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.1"
@@ -143,12 +141,13 @@ function TourSketch({ eventId, width = 280, reduce = false }) {
 }
 
 // 카드 상단 삽화 패널 — 해설 카드에 통합(그림·설명이 한 장으로 읽히도록, 사용자 피드백 5차).
-// 카메라 easeTo(400ms) 정착 후 draw 시작(그 전엔 자리만 확보해 카드 높이 점프 방지).
+// 카메라 easeTo(400ms) 정착 후 draw 시작(그 전엔 자리만 확보).
 // 스케치 없는 정차지는 아무것도 렌더하지 않음. reduce: 딜레이 없이 최종 장면 정적 표시.
 // tourId는 어느 모듈을 내려받을지 정한다 — 정차지 하나 때문에 9투어를 다 받지 않도록(task#287).
 // note: 그 정차지의 실제 재생 예산(stepDuration) 파생 입력 — SceneSvg가 채색 구간(washSpan)을
 // 계산할 때 전역 보수 상한과 함께 쓴다(task#306 S4, 둘 중 더 작은 쪽이 예산이 된다).
-// shortScreen: 카드의 왼쪽 절반 — 폭이 아니라 설명과 출처를 뺀 남은 높이에 그림 전체를 넣는다. style만 바꾼다(TourPlayback.jsx).
+// 카드 높이가 정해져 있으므로(TourPlayback.jsx) 폭이 아니라 설명과 출처를 뺀 남은 높이에 그림 전체를 넣는다.
+// shortScreen: 카드의 왼쪽 절반. style만 바꾼다.
 export function TourSketchPanel({ eventId, tourId, note, shortScreen }) {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const [ready, setReady] = useState(reduce)
@@ -198,16 +197,17 @@ export function TourSketchPanel({ eventId, tourId, note, shortScreen }) {
   const entry = scenes ? scenes[eventId] : null
   // 모듈이 연결되지 않았거나, 로드가 끝났는데 키가 없으면 미저작 — 아무것도 렌더하지 않는다.
   if (!load) return null
-  // 모듈 로드 전에는 패널을 내보내지 않는다 — 자리만 잡아 두고 뒤늦게 글이 들어오면 카드가
-  // 그만큼 자란다(실측 1.88px). 예약 높이를 상수로 박으면 desc가 줄바꿈되는 좁은 폭에서 다시
+  // 모듈 로드 전에는 패널을 내보내지 않는다 — 자리만 잡아 두고 뒤늦게 글이 들어오면 그림이
+  // 그만큼 작아진다. 예약 높이를 상수로 박으면 desc가 줄바꿈되는 좁은 폭에서 다시
   // 어긋나므로, 패널은 **완성된 채로 한 번에** 등장시킨다 — 정적 병합 시절과 같은 계약이고,
   // 내려받는 양이 430KB에서 투어 청크 하나로 줄어 등장은 오히려 빨라졌다.
   if (!entry) return null
   const dark = entry.mood === 'dark'
   // 새 SVG 애니(sceneAnim.js)가 있으면 손스케치 대신 그 정적 빌드를 iframe으로 띄운다 — 비율·톤·재생이 격리되고
-  // 없으면 기존 스케치(장면별 폴백). 폰(≤640px)은 애니가 설계된 19:20 상자, 넓은 화면과 낮은 화면은 2:1. 확대 버튼은 안 둔다.
+  // 없으면 기존 스케치(장면별 폴백). 확대 버튼은 안 둔다.
+  // 틀은 늘 2:1 — 애니는 틀이 가로로 길면 2:1로만 그려, 더 높은 틀은 그림을 키우지 못하고 위아래에 검은 띠만 남긴다.
+  // 카드 높이가 정해져 있어 세운 폰에서도 그림 칸은 가로로 길다.
   const anim = SCENE_ANIM[eventId]
-  const animAspect = window.matchMedia('(max-width: 640px)').matches ? '19 / 20' : '2 / 1'
   const zoomable = ready && !anim
   return (
     <div data-sketch-panel style={{
@@ -216,11 +216,12 @@ export function TourSketchPanel({ eventId, tourId, note, shortScreen }) {
       background: 'var(--paper)', color: 'var(--paper-ink)',
       ...(dark ? { '--paper-accent': '#5f584c' } : {}),
       [shortScreen ? 'borderRight' : 'borderBottom']: '1px solid color-mix(in srgb, var(--paper-accent) 40%, transparent)',
+      display: 'flex', flexDirection: 'column', boxSizing: 'border-box',
       ...(shortScreen
-        ? { display: 'flex', flexDirection: 'column', width: '50%', height: '100%', boxSizing: 'border-box', padding: '8px 12px 6px' }
-        : { padding: '12px 16px 6px' }),
+        ? { width: '50%', height: '100%', padding: '8px 12px 6px' }
+        : { flex: 1, minHeight: 0, padding: '12px 16px 6px' }),
     }}>
-      {/* draw 시작 전에도 동일 비율 자리 확보 — 카드 높이 점프 방지. 완성 후에는 탭하면 확대(task#303 S2 C안 실측) */}
+      {/* draw 시작 전에도 같은 자리를 확보한다. 완성 후에는 탭하면 확대(task#303 S2 C안 실측) */}
       <div
         role={zoomable ? 'button' : undefined} tabIndex={zoomable ? 0 : undefined}
         aria-label={zoomable ? '그림 확대해서 보기' : undefined}
@@ -228,16 +229,15 @@ export function TourSketchPanel({ eventId, tourId, note, shortScreen }) {
         onKeyDown={zoomable ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(true) } } : undefined}
         style={{
           position: 'relative', width: '100%', cursor: zoomable ? 'zoom-in' : undefined,
-          ...(shortScreen
-            ? { flex: 1, minHeight: 0, containerType: 'size', display: 'grid', placeItems: 'center' }
-            : { aspectRatio: anim ? animAspect : '120 / 64' }),
+          flex: 1, minHeight: 0, containerType: 'size', display: 'grid', placeItems: 'center',
         }}
       >
         {ready && anim && (
           <iframe ref={animFrameRef} title={entry.desc || '장면 애니메이션'} src={sceneAnimSrc(eventId)} loading="eager"
-            style={{ ...(shortScreen ? { width: 'min(100cqw, 200cqh)', height: 'min(100cqh, 50cqw)' } : { width: '100%', height: '100%' }), border: 0, display: 'block', borderRadius: 6, background: '#0e1411' }} />
+            style={{ width: 'min(100cqw, 200cqh)', height: 'min(100cqh, 50cqw)', border: 0, display: 'block', borderRadius: 6, background: '#0e1411' }} />
         )}
-        {ready && !anim && <SceneSvg Scene={entry.Scene} width="100%" height={shortScreen ? '100%' : undefined} reduce={reduce} letterLast={entry.letterLast} note={note} color={entry.color} />}
+        {/* 상자가 그림과 같은 120:64다 — scripts/render_scene.py가 이 svg 상자를 그대로 찍는다 */}
+        {ready && !anim && <SceneSvg Scene={entry.Scene} width="min(100cqw, 187.5cqh)" height="min(100cqh, 53.3333cqw)" reduce={reduce} letterLast={entry.letterLast} note={note} color={entry.color} />}
         {zoomable && (
           // 좌하에 둔다 — 우하는 서술형 이름표(배치 레시피의 하단 띠)가 쓰는 자리라 682개 이름표 중
           // 78건이 이 버튼과 겹쳤다. B10(이름표 관통 금지)은 SVG 선분만 재므로 React 오버레이인

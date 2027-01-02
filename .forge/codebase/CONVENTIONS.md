@@ -263,7 +263,7 @@ BibleMap의 코드 스타일·규약 정본. 라우팅/데이터 흐름의 **구
 - 정본·지물을 눈으로 확인하는 화면은 **`frontend/src/CastSheet.jsx`(`#/cast`, 개발 전용)** 다. 명단을 박지 않고 `import.meta.glob`로 열거하며, `cast/`와 `cast/props/`를 **별도 glob으로 분리**한다(합치면 지물이 "안 쓴 인물 정본"으로 잡혀 게이트가 거짓 빨강이 된다). default export 없는 모듈은 `console.warn`으로 남기고 조용히 건너뛴다(§1.2).
 - 이름표 타이밍은 두 관용구가 공존한다 — `<Label at="Ns">`(수동 SMIL 페이드인)와 `<Label after={i}>`(**드로인 완료에서 파생**: `SceneSvg`가 계측해 심는 `--reveal-end` + `i`번째 스태거로 CSS 페이드인, `letterLast` 옵트인 장면용). `color` 필드가 있는 장면은 드로인 뒤 채색 붓질(`.scene-wash`)이 끼어들어 `--reveal-end`가 그만큼 뒤로 밀린다 — 검증기가 이 축을 함께 계산한다.
 - 무거운 자산이라 **지연 로드**한다: `IntroView.jsx` `lazy(() => import('./tourSketches'))`, `TourPlayback.jsx` `lazy(() => import('./tourSketches').then(m => ({ default: m.TourSketchPanel })))`, 둘 다 `<Suspense fallback={null}>`로 감싼다(task#254). 여기에 투어별 청크 분할(위)이 더해져 한 정차지가 9투어 분량을 끌어오지 않는다.
-- **패널은 완성된 채로 한 번에 등장시킨다** — 모듈 로드 전에 자리만 잡아 두면 뒤늦게 글이 들어와 카드 높이가 자란다(실측 1.88px). 예약 높이를 상수로 박는 대신 로드 완료까지 패널을 내보내지 않는 것이 계약이고, `scripts/uat_tour_chunk_split.py`가 높이 점프 0을 잰다.
+- **패널은 완성된 채로 한 번에 등장시킨다** — 모듈 로드 전에 자리만 잡아 두면 뒤늦게 글이 들어와 그림 칸이 그만큼 줄어든다(재생 카드의 높이는 정해져 있다). 예약 높이를 상수로 박는 대신 로드 완료까지 패널을 내보내지 않는 것이 계약이고, `scripts/uat_tour_chunk_split.py`가 높이 점프 0을 잰다.
 - 데이터(투어 `stops`)와 코드(장면 레지스트리)가 eventId로 페어링되므로 커버리지는 **집합 대조 + 모듈 소속 대조**로 검증한다(`TESTING.md`).
 
 ### 7.6 박스 모델 — 전역 `box-sizing` 리셋 없음, 지역 `border-box` 규약 (ADR `260820-232144`)
