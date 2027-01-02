@@ -33,7 +33,7 @@ mapped: 2026-10-24
 | **ESLint 7 errors + 1 warning** | `scripts/check.sh`의 `npx --no-install eslint src` | **0건.** `frontend/src/sketches/SceneLabel.jsx` 분리·`frontend/src/useTourPlayback.js` 분리·`set-state-in-effect` 제거로 규칙 완화 없이 해소(`415374f`, task#253) |
 | **메인 번들 ≈639KB** | `frontend/dist/assets/` 실측(2026-08-26 빌드) | **`index-CEJ_CwE4.js` 273,366 B(gzip 69,662).** 투어 스케치는 한 청크(391 KB)에서 **투어별 9청크(29~78 KB)**로 재분할됐다(task#287, §Tech Debt 3) — `frontend/src/tourSketches.jsx`의 `TOUR_MODULES`가 투어 id별 `import()`를 들고 있고, `tourSketches-*.js`는 6,781 B 로더만 남았다 |
 | **Person 생몰 Ussher 드리프트 검증 위반 5건** | 라이브 `backend/scripts/validate_event_chronology.py`(Neo4j 접속) | **위반 0.** `data/date_corrections/events.json`·`persons.json` 교정 + ADR `260724-111632`로 ADR-0014 Person 조항 부분 개정. **단, "계(scale) 불일치" 자체는 미해소 — 아래 데이터 정합성 §1 참조** |
-| **모바일 지도 세계축소(아프리카) 프레이밍 버그** | 코드 확인 | `frontend/src/MapView.jsx:17-33` `clampPadding`(축별 패딩 합을 컨테이너의 60%로 클램프) + `:88` `map.on('load')` 내 `map.resize()`를 `setMapLoaded` **이전에** 호출해 프레이밍 effect보다 선행 |
+| **모바일 지도 세계축소(아프리카) 프레이밍 버그** | 코드 확인 | `frontend/src/MapView.jsx:17-33` `clampPadding`(축별 패딩 합을 컨테이너의 60%로 클램프) + `:168` `map.once('style.load')` 처리 안의 `map.resize()`를 `setMapLoaded` **이전에** 호출해 프레이밍 effect보다 선행 |
 | **신규 데이터 디렉터리 4종 미커밋** | `git status` | 전부 커밋됨(`87846fb`). `data/covenants/`·`data/messianic_prophecies/`·`data/topical_verses/`·`data/jesus_parables_miracles/` 모두 추적 중 |
 | **ERA_BANDS 3중 중복에 정합 게이트 없음** | 스크립트 실행 | `backend/scripts/validate_era_bands_consistency.py` 신설 — TimelineView↔stats.py 경계·이름·순서 + persons.py `_ERA_ORDER` 순서 + covenants.json `era` 유효성 검사, `scripts/check.sh` 배선. **단 커버리지 부분적 — 아래 데이터 정합성 §4** |
 | **비유·기적 지도↔연표 커버리지 무경고 누락 17건** | 스크립트 실행 + 코드 확인 | `backend/scripts/validate_pm_map_coverage.py`가 누락 17건을 `EXPECTED_UNMAPPABLE` 정본으로 고정(회귀·미해석 `placeId` 탐지). UI도 `frontend/src/MapView.jsx:336-342`에서 "위치 없는 비유 N건은 연표에서" 안내 |
@@ -391,7 +391,7 @@ mapped: 2026-10-24
 
 창 크기는 두 갈래로 따라간다 — 캔버스 크기는 `MapView`의 `ResizeObserver`(maplibre의 `trackResize`는 껐다)가, 여정 목록이 덮는 높이는 `MapView`의 window `resize` 리스너가 맞춘다. 다만 전체 맞춤의 여백과 `isMobile`/`sheet` 값은 실제로 맞추는 때(지도가 숨은 동안 온 맞춤은 지도가 보이게 된 때)의 `window.innerWidth`/`innerHeight` 스냅샷이라, 창이 바뀌었다고 다시 계산되지는 않는다.
 
-카메라 effect가 5개(`:104`·`:200`·`:227`·`:240`·`:275`)로 흩어져 `mapLoaded` + 겹치는 deps를 공유한다. `:207` 주석이 인물 모드/투어 모드 프레이밍이 서로 카메라를 다툴 수 있어 수동 배제했음을 명시한다. `:259-261`은 `easeTo`에 `offset: undefined`를 넘기면 `Point.convert`가 던져 **React 루트가 통째로 언마운트되던** 크래시를 조건부 스프레드로 우회했음을 기록한다.
+카메라를 옮기거나 지도 크기를 알리는 effect가 5개(크기와 덮는 높이 `:200` · 장소 응답의 맞춤 `:228` · 다시 맞춤과 탭이 보일 때의 크기 `:344` · 투어 전체 맞춤 `:362` · 고른 정차지 `:398`)로 흩어져 겹치는 deps를 공유한다. 카메라의 주인은 인물인지 투어인지가 아니라 장소 응답의 맞춤(`framingRef`의 `fit`)이 있는지로 정한다 — 있으면 인물이든 투어든 그것의 것이고, 투어 전체 맞춤은 `fit`이 없을 때만 한다. 둘 다 맞추는 것은 `:228`·`:344`·`:362`이 함께 쓰는 `frame`(`:74`) 하나이고, 숨은 지도에서는 보일 때까지 미룬다. 투어 전체는 보이는 지도에서 한 번만 맞춘다. `fit`은 보이는 지도에서 마지막으로 맞춘 것(`framed`)과 견줘, 아직 맞춘 적이 없거나 새 장소를 골랐거나 여정 목록이 지도 옆에 나타나거나 없어졌을 때만 맞춘다(지도가 보이는 채 시작한 장소 요청은 늘 맞춘다). `:259-261`은 `easeTo`에 `offset: undefined`를 넘기면 `Point.convert`가 던져 **React 루트가 통째로 언마운트되던** 크래시를 조건부 스프레드로 우회했음을 기록한다.
 
 ### 2. SPA 해시 라우팅이 `hashchange`를 듣지 않는다
 
