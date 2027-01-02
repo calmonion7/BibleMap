@@ -320,6 +320,7 @@ ADR `260821-000937-invariant-encodes-defect-class.md`(task#280~281)가 승급한
   - `test_recheck.py`: 규칙 원장 `rules.json` 형식·내용 해시 판, 함수 규칙마다 실행기 존재(`check`가 `SPEC_CHECKS`에 있음), 생성 층 검사 함수가 재검에서 조용히 빠지지 않음, 금지 낱말·지물 문구·승인 해시 출처.
   - `test_scale.py`(task 408·409): 표의 값마다 `_why` 근거 단계(`[직접]`·`[추론]`·`[저작]`), cast 카드 등급이 표에 다 있음, 환산·문항 채우기, `Quotes`(근거 칸 성경 인용 = 개역한글 본문 글자 그대로, 다른 역본 인용을 잡는 대조 시험 포함), `Perspective`(무리 단계·눈높이 지평선), `Literals`(코드에 크기 리터럴 없음 + 탐지기 대조 시험).
 - **`scripts/canon/test_scene_state.py`**: 표준 `unittest`만(16개 단언 지점), GPU·파일 없이 명세·곁파일을 dict로 지어 `scene_state`의 재검토 규칙(DoD 3의 일곱 경우)을 검증한다. 실행: `cd scripts/canon && python3 test_scene_state.py`. `scripts/check.sh`에는 배선돼 있지 않다 — 이 레포에서 백엔드 쪽 Python 단위 테스트에 가장 가까운 것이나 앱이 아니라 canon 도구 대상이다(§0의 "백엔드 러너 부재"는 `backend/`에 한한다).
+- **`scripts/canon/test_scene_tool_access.py`**: 장면 승인 도구의 접근 방식별 동작(켜지는 조건·들어가는 조건). 서버를 서브프로세스로 띄우고 명세·곁파일·산출·용어집을 임시 폴더로, GPU·AI를 가짜로 갈아끼운다.
 - **`scripts/canon/tool/uat_scene_tool.py`**: 폰 뷰포트 390×844 Playwright 스모크. 실제 명세를 건드리지 않도록 명세·곁파일을 임시 폴더에 복사해 `SCENE_TOOL_SCENES_DIR`·`SCENE_TOOL_ATTEMPTS_DIR`로 서버를 띄우고 `SCENE_TOOL_FAKE_GEN=1`로 GPU를 대체한다. 목록→시도 등록→승인→문구 저장→「재검토」 전파를 보고 스크린샷 3장(`.forge/reports/canon-pilot/scene-tool/uat/`)을 남기며 exit 0/1.
 - **`scripts/canon/check_scenes.py`**: 장면 명세 기계검증(필수 필드·인용 절 존재·구역 상자 [0,1]·참조 정합). 게이트 밖이나 GPU 0이라 상시 실행 가능.
 - **`scripts/age_compat/run_check.py --selftest`**: 비교기가 차이를 실제로 잡는지 보는 자가검사(§9 대조군과 같은 정신). 전체 점검은 docker가 필요한 일회성 하네스로 게이트와 무관.

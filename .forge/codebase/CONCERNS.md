@@ -585,11 +585,11 @@ task#280이 이 결함을 인트로 화면(`frontend/src/IntroView.jsx`)에서 �
 ### 12. 장면 승인 도구 로컬 HTTP 서버 — 바인딩·경로·인증 (2026-10 증분)
 
 `scripts/canon/tool/server.py`(ThreadingHTTPServer, 기본 `127.0.0.1:8100`)는 GPU 생성을 돌리고 `scripts/canon/scenes/*.json` 명세를 고친다. 바깥 접근은 레포 밖 Cloudflare Tunnel + Access에 의존한다(소스에 없는 외부 전제).
-- **바인딩**: `SCENE_TOOL_BIND`가 루프백 밖이면 `SCENE_TOOL_TOKEN` 또는 `SCENE_TOOL_USERS`가 없을 때 `main()`이 종료하고, `SCENE_TOOL_DEV=1`도 루프백 밖이면 종료한다. 시작 가드는 있으나 토큰/허용목록이 비어 있지 않다는 것만 보며 강도는 보지 않는다. 시크릿 값은 환경변수에만 있고 소스에 없다.
+- **바인딩**: `SCENE_TOOL_BIND`가 루프백 밖이면 `SCENE_TOOL_TOKEN`이 없을 때 `main()`이 종료하고, `SCENE_TOOL_DEV=1`도 루프백 밖이면 종료한다. 시작 가드는 있으나 토큰이 비어 있지 않다는 것만 보며 강도는 보지 않는다. 시크릿 값은 환경변수에만 있고 소스에 없다.
 - **경로**: 이미지 서빙은 `IMG_ROOT`(`.forge/reports`) 접두 검사(`server.py:328`)로 탈출을 403 처리한다. `startswith(IMG_ROOT + os.sep)` 비교라 정규화(realpath) 선행 여부와 심볼릭 링크 처리는 이 가드가 보장하지 않는다 — 수정 시 재확인 자리.
 - **상태가 프로세스 메모리**: `JOBS`·`COMPOSE`·`CUR`(진행 중 서브프로세스)가 전역 딕셔너리/큐라 재시작 시 큐·진행 중 생성이 사라진다. 단일 GPU 워커 스레드 전제.
 - **환경 하드코딩**: `SCENE_TOOL_VENV` 기본값이 `/Users/calmonion/.local/biblemap-imggen/.venv314/bin/python`(레포 밖 런타임 — §Tech Debt 9와 같은 재현성 구멍). 스모크용 `SCENE_TOOL_FAKE_GEN`·`*_DIR` 환경 오버라이드가 실제 산출 트리를 덮은 사고(2026-09-05 adullam-cave a001)가 주석으로 남아 있다.
-- 검증은 `scripts/canon/tool/uat_scene_tool.py`(UAT)와 `scripts/canon/test_scene_state.py`뿐이며 `scripts/check.sh`에는 배선되지 않았다.
+- 검증은 `scripts/canon/tool/uat_scene_tool.py`(UAT), `scripts/canon/test_scene_state.py`, `scripts/canon/test_scene_tool_access.py`(접근 방식별 동작)이며 `scripts/check.sh`에는 배선되지 않았다.
 
 ### 13. 장면 상태 기계 `scripts/canon/scene_state.py` — 취약 지점
 
