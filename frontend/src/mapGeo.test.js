@@ -325,8 +325,8 @@ describe('journeySheetHeight — 여정 목록이나 재생 카드가 지도 아
     expect(journeySheetHeight(360, 300)).toBe(126) // 낮아도 좁으면 목록은 아래에 있다
   })
 
-  it('세운 폰은 재생 중에도 42%', () => {
-    expect(journeySheetHeight(360, 640, true)).toBe(269)
+  it('세운 폰은 재생 중에 재생 카드 높이 60%', () => {
+    expect(journeySheetHeight(360, 640, true)).toBe(384)
   })
 
   it('눕힌 폰은 목록이 왼쪽이라 0, 재생 중에는 폭과 상관없이 재생 카드 높이 52%', () => {
@@ -336,8 +336,9 @@ describe('journeySheetHeight — 여정 목록이나 재생 카드가 지도 아
     expect(journeySheetHeight(844, 390, true)).toBe(203)
   })
 
-  it('보통 컴퓨터는 재생 중에도 0', () => {
+  it('보통 컴퓨터는 목록이 왼쪽이라 0, 재생 중에는 재생 카드(화면의 60%, 480px까지)와 아래 틈 20px', () => {
     expect(journeySheetHeight(1280, 820)).toBe(0)
-    expect(journeySheetHeight(1280, 820, true)).toBe(0)
+    expect(journeySheetHeight(1280, 820, true)).toBe(500)
+    expect(journeySheetHeight(1280, 600, true)).toBe(380)
   })
 })

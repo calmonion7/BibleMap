@@ -1,6 +1,6 @@
 import maplibregl from 'maplibre-gl'
 import { MOBILE_BREAKPOINT } from './constants'
-import { popupPan, isShortScreen, journeySheetHeight } from './mapGeo'
+import { popupPan, isShortScreen } from './mapGeo'
 import { PM_TYPE_COLOR } from './theme'
 
 export const EMPTY_GEOJSON = { type: 'FeatureCollection', features: [] }
@@ -63,7 +63,7 @@ function parableMiraclePopupHTML({ type, name, placeName, placeId, note, verseTe
 
 const PM_POPUP_OFFSET = 12 // px — 비유·기적 표시와 팝업 사이 틈
 
-// 폰: 팝업을 지도의 가시영역 안에 맞춘다. 세운 폰은 하단 여정 시트(JOURNEY_SHEET_VH dvh)가 덮은 만큼을 뺀다.
+// 폰: 팝업을 지도의 가시영역 안에 맞춘다. 여정 목록이나 재생 카드가 아래를 덮은 만큼(지도의 padding — setCover)은 뺀다.
 // 팝업이 그보다 길면 설명·구절만 줄여 안에서 밀게 하고(이름·닫기는 늘 보이게), 그다음 지도를 옮긴다.
 function fitPopupAboveSheet(map, popup) {
   const EDGE = 8 // px — 가시영역 끝과의 여백
@@ -71,7 +71,7 @@ function fitPopupAboveSheet(map, popup) {
   const { clientWidth, clientHeight } = map.getContainer()
   const area = {
     left: EDGE, top: EDGE, right: clientWidth - EDGE,
-    bottom: clientHeight - journeySheetHeight(window.innerWidth, window.innerHeight) - EDGE,
+    bottom: clientHeight - map.getPadding().bottom - EDGE,
   }
   const el = popup.getElement()
   const body = el.querySelector('[data-pm-body]')
