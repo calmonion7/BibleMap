@@ -73,7 +73,7 @@ export default function SpineHeader({ activeSection, onSelectSection, onOpenIntr
       height: HEADER_H, flexShrink: 0,
       position: 'relative', zIndex: 30, // 스테이지 내비(20) 위 — 리본이 아래로 드리워진다
       display: 'flex', alignItems: 'center',
-      padding: isMobile ? '0 10px 0 14px' : '0 16px 0 24px',
+      padding: isMobile ? '0 8px 0 10px' : '0 16px 0 24px',
       background: 'var(--bg-1)',
       borderBottom: '1px solid var(--gold-dim)',
       boxShadow: 'var(--shadow-1)',
@@ -95,8 +95,10 @@ export default function SpineHeader({ activeSection, onSelectSection, onOpenIntr
             fontSize: 18,
             letterSpacing: '0.01em',
           }}>
-            <span style={{ color: 'var(--ink)' }}>Bible</span>
-            <span style={{ color: 'var(--gold)' }}>Map</span>
+            <span className="spine-wordmark">
+              <span style={{ color: 'var(--ink)' }}>Bible</span>
+              <span style={{ color: 'var(--gold)' }}>Map</span>
+            </span>
           </span>
           {!isMobile && (
             <span style={{ color: 'var(--ink-faint)', fontSize: 11, letterSpacing: '0.06em' }}>
@@ -111,8 +113,9 @@ export default function SpineHeader({ activeSection, onSelectSection, onOpenIntr
       {/* 책갈피 리본 — 헤더 위에서 드리워지고, 활성 부만 길게 내려온다 */}
       <div style={{
         display: 'flex', alignItems: 'flex-start', alignSelf: 'flex-start',
-        gap: isMobile ? 5 : 8,
-        marginRight: isMobile ? 8 : 14,
+        gap: isMobile ? 3 : 8,
+        marginRight: isMobile ? 6 : 14,
+        flexShrink: 0,
       }}>
         {RIBBONS.map(r => {
           const active = activeSection === r.key
@@ -124,7 +127,8 @@ export default function SpineHeader({ activeSection, onSelectSection, onOpenIntr
               aria-current={active ? 'page' : undefined}
               style={{
                 height: active ? HEADER_H + RIBBON_OVERHANG : HEADER_H + 3,
-                padding: '0 11px 9px',
+                padding: isMobile ? '0 6px 9px' : '0 11px 9px',
+                whiteSpace: 'nowrap', flexShrink: 0,
                 display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
                 border: 'none', cursor: 'pointer',
                 background: active
