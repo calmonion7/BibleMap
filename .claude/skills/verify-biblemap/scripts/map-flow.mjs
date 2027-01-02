@@ -1,4 +1,4 @@
-// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 바탕 그림이 늦거나 오류일 때의 여정, 응답이 오는 순서를 바꾼 전체 보기, 신약 인물의 비유·기적과 겹친 표시, 폰, 눕힌 폰의 투어 재생, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기, 지도에 나오는 모든 장소의 장소 화면.
+// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 바탕 그림이 늦거나 오류일 때의 여정, 응답이 오는 순서를 바꾼 전체 보기, 신약 인물의 비유·기적과 겹친 표시, 폰, 눕힌 폰의 투어 재생, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기, 확대한 장소의 표시를 눌러 열기, 지도에 나오는 모든 장소의 장소 화면.
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
 import { closeLater, drive, inTurn, walkJourney } from "./lib.mjs";
 
@@ -625,6 +625,63 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     });
     sameMarks(`${size.join("×")} 다윗: 소개와 연표의 사건을 먼저 보고 여정을 열어도`, plain, first);
   };
+  const around = /\/neighbors\/grouped(\?|$)/;
+  /** 다윗의 시글락을 목록에서 골라 확대해 둔다. 누르기 전의 표시 자리 before, 가운데의 표시를 눌러 창을 여는 tap, 창을 닫는 shut 을 돌려준다 */
+  const zoomedPlace = async (size) => {
+    const page = await openInOrder("#/person/david", size);
+    await listed(page);
+    await settled(page);
+    const name = page.locator("[data-open-place]", { hasText: "시글락" }).first(), id = await name.getAttribute("data-open-place");
+    await name.locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+    await settled(page);
+    await zoomIn(page);
+    const before = await zoomIn(page), box = await page.locator("canvas.maplibregl-canvas").boundingBox(), sheet = page.locator(`[data-node-sheet="${id}"]`);
+    const tap = async () => { await page.mouse.click(box.x + box.width / 2, box.y + (box.height - coveredAt(page.viewportSize())) / 2); await sheet.waitFor(); };
+    const shut = async () => { await sheet.getByRole("button", { name: "닫기" }).first().click(); await page.locator('[data-node-sheet-open="false"]').waitFor({ state: "attached" }); };
+    return { page, id, before, tap, shut };
+  };
+  // 표시를 눌러 연 장소는 둘레에 펼칠 사건이 늦거나 없거나 오지 못해도, 지도가 누르기 전 그대로 있다. 펼친 사건도 표시라서 펼쳐지면 표시 자리가 늘어난다
+  const opensWhereTapped = async (size) => {
+    const where = `${size.join("×")} 다윗: 확대한 장소의 표시를 눌렀을 때 둘레의 사건이`;
+    await each([["아직 안 와도", "late"], ["없어도", "none"], ["오지 못해도", "fails"]], async ([what, how]) => {
+      const { page, before, tap } = await zoomedPlace(size);
+      const send = how === "late" && (await hold(page, around));
+      if (how === "none") await page.route(around, (route) => route.fulfill({ json: {} }));
+      if (how === "fails") await page.route(around, (route) => route.abort(), { times: 1 }); // 끊긴 것이라 응답이 없어 실패한 요청으로 세지 않는다
+      const arrived = page.waitForResponse(places);
+      await tap();
+      await arrived;
+      const opened = await settled(page);
+      sameMarks(`${where} ${what}, 누르기 전과`, before, opened);
+      ok(`${where} ${what} 다른 표시가 지도에 들어오지 않는다`, opened.at.length === before.at.length, `표시 ${before.at.length}곳 → ${opened.at.length}곳`);
+      await snap(`14-tap-${how}-${size[0]}`, page);
+      // 세운 폰은 상세 시트가 가운데의 표시까지 덮어 다시 누를 수 없다
+      if (how === "none" || (how === "fails" && size[0] <= 768)) return;
+      await (how === "late" ? send() : tap());
+      const spread = await settled(page), then = how === "late" ? "늦게 와도" : "오지 못해 다시 눌러도";
+      sameMarks(`${where} ${then}, 누르기 전과`, before, spread);
+      ok(`${where} ${then} 둘레에 펼쳐진다`, spread.at.length > opened.at.length, `표시 ${opened.at.length}곳 → ${spread.at.length}곳`);
+      await snap(`14-tap-${how}-${size[0]}-spread`, page);
+    });
+  };
+  // 표시를 눌러 연 적이 있는 장소도 검색이나 상세 시트에서 고르면 그 장소의 맞춤을 한다. 표시를 누른 적이 없을 때와 견준다
+  const picksTapped = async (size) => {
+    const [plain, again, inSheet] = await each(["검색", "닫고 검색", "상세 시트"], async (how) => {
+      const { page, id, before, tap, shut } = await zoomedPlace(size);
+      await page.route(around, (route) => route.fulfill({ json: {} }));
+      if (how !== "검색") await tap();
+      if (how === "닫고 검색") await shut();
+      const press = (name) => page.locator("[data-node-sheet]").getByRole("button", { name }).first().click();
+      if (how === "상세 시트") for (const name of [/^사건\s*\d/, "다윗이 시글락을 거점으로 삼음", /^장소\s*\d/, /^시글락/]) await press(name);
+      else { await page.keyboard.press("/"); await page.getByLabel("검색어").fill("시글락"); await page.locator(`[data-search-node="${id}"]`).click(); }
+      await page.locator(`[data-node-sheet="${id}"]`).waitFor();
+      return { before, after: await settled(page) };
+    });
+    const zoomed = innerMarks(plain.before), same = kept(zoomed, plain.after.at);
+    ok(`${size.join("×")} 다윗: 검색에서 장소를 고르면 지도가 그 장소에 맞춘다`, zoomed.length > 3 && same < zoomed.length, `고르기 전 ${zoomed.length}곳 · 그대로인 ${same}곳`);
+    sameMarks(`${size.join("×")} 다윗: 표시를 눌러 연 창을 닫고 검색에서 그 장소를 골라도`, plain.after, again.after);
+    sameMarks(`${size.join("×")} 다윗: 표시를 눌러 연 장소를 상세 시트에서 다시 골라도`, plain.after, inSheet.after);
+  };
   /** 다음에 여는 화면부터 그리기를 붙잡는다. 지도는 그리기 차례가 와야 뜨므로, 목록보다 늦게 뜬다. 목록이 나온 뒤 ms 가 지나면 푸는 함수를 돌려준다 */
   const holdFrames = async (page) => {
     await page.addInitScript(() => {
@@ -768,6 +825,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     ...all.map((size) => looksAtEvent(size)), looksAtEvent([390, 844], true), eventBeforeMap([390, 844]), eventBeforeMap([1280, 820]),
     ...all.flatMap((size) => [fromTourIntro(size, false), fromTourIntro(size, true)]),
     each(all, leavesMidway), each([false, true], opensInPlace),
+    opensWhereTapped([1280, 820]), opensWhereTapped([390, 844]), picksTapped([1280, 820]),
   ]);
 
   // 세운 폰에서 주소창이 접히거나 펴지면 창 높이만 바뀐다. 여정 목록의 높이도 따라 바뀌므로 지도도 그만큼 맞춰야 한다

@@ -92,6 +92,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 사건 링 펼침 제어 — selection effect가 자동 펼침을 위해 공유한다.
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
+  const expandingIdRef = useRef(null)        // 펼치기 시작한 장소의 id. 사건 응답을 기다리는 동안에도 안다
   // stop = 고른 정차지의 카메라, goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
   // listed = 지금 여정에 정차지가 있는가. beside = 여정 목록의 자리가 지도 옆인가(listBeside).
   // fit = 장소 응답의 맞춤 { run, id: 요청한 대상, place: 고른 장소의 id 또는 null }. 인물이든 투어든 이것이 있으면 카메라는 장소 응답의 것이다.
@@ -160,7 +161,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (late) { sizes.unobserve(container); sizes.observe(container) }
     })
 
-    const ring = createRingController(map, { expandedPlaceRef, setError })
+    const ring = createRingController(map, { expandedPlaceRef, expandingIdRef, setError })
     expandPlaceRef.current = ring.expandPlace
 
     // load는 바탕 타일을 다 받아야 오므로, 타일 서버가 느리거나 오류면 표시까지 막힌다 — 타일과 무관한 style.load를 쓴다.
@@ -236,6 +237,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     const before = framingRef.current.stop
     const askedHidden = isHidden(map) // 숨어서 시작한 요청은 응답이 보인 뒤에 와도 견줘서 정한다
     framingRef.current.fit = null
+    // 표시를 눌러 연 동안만 안다. 창을 닫거나 다른 것을 고른 뒤 검색·상세 시트에서 다시 고르면 그 장소로 맞춘다.
+    if (expandingIdRef.current !== selectedNode) expandingIdRef.current = null
 
     // personId가 있으면 인물 기준 장소 fetch(장소 클릭으로 selectedNode가 바뀌어도 맵 장소 유지).
     // personId 없으면 selectedNode 기준 기존 거동.
@@ -274,7 +277,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
         const keepStop = personId && (askedHidden || isHidden(map))
 
         // 선택한 장소(isPrimary)의 사건 링을 펼친다.
-        // 마커 클릭 경로는 클릭 핸들러에서 이미 "현재 줌"으로 링을 펼쳐 둔다(expandedPlace 선점).
+        // 마커 클릭 경로는 클릭 핸들러에서 이미 "현재 줌"으로 링을 펼치기 시작한다(expandingIdRef).
         // 그 경우 여기서 카메라를 건드리지 않는다 → 클릭 시 줌이 튀지 않고 링이 그 자리에서 보인다.
         // 링 반경 R은 표시 줌에서 80px(고정 화면 반경)이라, 장소 점만 보이면 링도 자동으로 보인다.
         // 아직 안 펼친 primary(=검색·사이드패널 선택)만 적당한 줌으로 가져온 뒤 "정착된 줌"에서
@@ -321,8 +324,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           map.once('moveend', moveEndHandler)
           autoExpandTimer = setTimeout(expand, 700)
         }
-        // primary가 이미 펼쳐져 있으면(마커 클릭으로 현재 줌에서 펼친 경우) 지금은 카메라를 건드리지 않는다.
-        const expanded = primary && expandedPlaceRef.current?.id === primary.id
+        // primary가 이미 펼쳐져 있거나 펼치는 중이면(마커 클릭으로 현재 줌에서 펼친 경우) 지금은 카메라를 건드리지 않는다.
+        const expanded = primary && (expandedPlaceRef.current?.id === primary.id || expandingIdRef.current === primary.id)
         const framing = framingRef.current
         framing.fit = { run, id: fetchId, place: expanded ? null : primary?.id ?? null }
         if (expanded) framing.framed = { id: fetchId, place: null, listed: framing.listed }
