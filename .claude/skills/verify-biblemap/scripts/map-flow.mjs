@@ -472,6 +472,14 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     };
     /** 연표에 갔다가 여정으로 돌아온다. there 는 연표에서 할 일 */
     const viaTimeline = async (page, there = async () => {}) => { await press(page, "연표"); await page.waitForURL(/\/timeline$/); await there(); await press(page, "여정"); };
+    /** 연표에서 사건을 열었다 닫는다. before 는 닫기 바로 전에 할 일 */
+    const peek = async (page, event, before = async () => {}) => {
+      await page.getByText(event, { exact: true }).filter({ visible: true }).first().click();
+      await page.locator('[data-node-sheet-open="true"]').waitFor();
+      await before();
+      await page.goBack();
+      await page.locator('[data-node-sheet-open="false"]').waitFor();
+    };
     // 떠나지 않고 고른 장소가 가운데에 멈춘 지도. 나머지는 이것과 표시 자리를 견준다. 둘레에 표시가 많은 곳을 골라야 다른 장소가 가운데에 온 것과 가려진다
     const stayed = async (page, n, name) => {
       await pick(page, n);
@@ -516,12 +524,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       await page.waitForTimeout(1000); // 첫 장소에 닿을 때까지
       await onTheWay(`재생하다가 연표로 가 ${event ? "사건을 열" : "곧바로 돌아올"}`, page);
       await clock(0);
-      await viaTimeline(page, event && (async () => {
-        await page.getByText(event, { exact: true }).filter({ visible: true }).first().click();
-        await page.locator('[data-node-sheet-open="true"]').waitFor();
-        await page.goBack();
-        await page.locator('[data-node-sheet-open="false"]').waitFor();
-      }));
+      await viaTimeline(page, event && (() => peek(page, event)));
       await clock(1);
       await still(`재생하다가 연표에 가 ${event ? "사건을 열었다 닫고" : "곧바로"} 돌아와도 앞서`, page);
     };
@@ -540,7 +543,65 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       if (!hidden) await answer();
       await still(`연표에 ${hidden ? "있는 동안" : "갔다 온 뒤에"} 장소 응답이 와도`, page, ziklag);
     };
+    // 연표에서 사건을 열었다 닫는 것은 정차지를 고르는 일과 상관없다. 사건의 장소는 고른 곳과 달라야 우연히 맞아 보이지 않는다
+    /** 연표에 있는 채로 다른 화면에 갔다가 뒤로 온다 */
+    const remake = async (page) => { await press(page, "성경책"); await page.waitForURL(/#\/books$/); await page.goBack(); await page.waitForURL(/\/timeline$/); await page.waitForTimeout(1500); };
+    const peekTour = async () => {
+      const { page } = await opened();
+      await pick(page, BETHLEHEM);
+      await viaTimeline(page, async () => { await remake(page); await peek(page, "애굽으로 피신"); });
+      await still("연표에서 다른 화면에 갔다가 뒤로 와 사건을 열었다 닫고 여정을 열어도", page);
+      await snap(`${shot}-peek`, page);
+    };
+    // 인물은 사건을 닫을 때 장소를 다시 받는다. late 면 그 응답이 여정을 연 뒤에 온다
+    const peekPerson = async ({ remade = false, late = false }) => {
+      const page = await open("#/person/david", { phone, worker: false });
+      await placed(page);
+      await pick(page, ZIKLAG);
+      let release = () => {}, arrived;
+      await viaTimeline(page, async () => {
+        if (remade) await remake(page);
+        await peek(page, "다윗이 가드 출신 골리앗을 쓰러뜨림", async () => {
+          await page.waitForTimeout(1000); // 사건을 열 때의 응답이 올 때까지
+          if (late) { const held = new Promise((r) => { release = r; }); await page.route(places, async (route) => { await held; await route.continue(); }); }
+          arrived = page.waitForResponse(places);
+        });
+        if (!late) await arrived;
+      });
+      if (late) { await page.waitForTimeout(1000); release(); await arrived; await page.waitForTimeout(500); }
+      await still(`인물의 연표에서 ${remade ? "다른 화면에 갔다가 뒤로 와 " : ""}사건을 열었다 닫고 여정을 ${late ? "연 뒤에 장소 응답이 와도" : "열어도"}`, page, ziklag);
+    };
+    // 다른 인물로 가면 앞 인물에서 고른 장소는 상관없다. 새 여정이 장소보다 늦게 와도 그렇다
+    const otherPerson = async () => {
+      const page = await open("#/person/david", { phone, worker: false }), david = inner(await placed(page));
+      /** 여정 응답을 잡아 둔 채 다른 인물로 가서, 지도가 멈춘 뒤에 보낸다. 앞 인물의 표시가 남아 겹치지 않게 여정이 온 뒤에 잰다 */
+      const lateJourney = async (go) => {
+        const journey = /\/person\/[^/?]+\/journey(\?|$)/;
+        let release;
+        const held = new Promise((r) => { release = r; });
+        await page.route(journey, async (route) => { await held; await route.continue(); });
+        const arrived = page.waitForResponse(places);
+        await go();
+        await arrived;
+        await settled(page);
+        const came = page.waitForResponse(journey);
+        release();
+        await came;
+        await page.unroute(journey);
+        await page.waitForTimeout(500);
+        return settled(page);
+      };
+      await pick(page, ZIKLAG);
+      await press(page, "관계");
+      const there = await lateJourney(() => page.getByRole("button", { name: "사울 ↗", exact: true }).first().click());
+      const saul = inner(await placed(await open(new URL(page.url()).hash, { phone })));
+      same(`${where}: 장소를 고른 채 다른 인물로 가면, 여정이 장소보다 늦게 와도 그 인물의 여정에 맞는다`, saul, there);
+      await pick(page, 0);
+      const back = await lateJourney(async () => { await page.goBack(); await page.waitForURL(/#\/person\/david\/relations$/); await page.waitForTimeout(1000); await press(page, "여정"); });
+      same(`${where}: 장소를 고른 채 앞 인물의 관계로 뒤로 가 여정을 열면, 여정이 장소보다 늦게 와도 그 인물의 여정에 맞는다`, david, back);
+    };
     await Promise.all([comeBack(0), comeBack(2000), leaveMoving(), leavePlaying(), leavePlaying("동방박사의 경배"), lateAnswer(true), lateAnswer(false)]);
+    await Promise.all([peekTour(), peekPerson({}), peekPerson({ remade: true }), peekPerson({ late: true }), otherPerson()]);
   };
 
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다

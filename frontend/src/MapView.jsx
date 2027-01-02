@@ -53,12 +53,12 @@ function fitTo(map, bounds, options) {
   map.fitBounds(bounds, options, { goal: map.cameraForBounds(bounds, options) })
 }
 
-// 전체 맞춤. 정차지 이동과 어느 쪽이 먼저 오든 서로를 지우지 않게, 가운데는 고른 정차지가
+// 전체 맞춤. 정차지 이동과 어느 쪽이 먼저 오든 서로를 지우지 않게, 가운데는 고른 정차지(stop, 없으면 null)가
 // 정하고 배율은 전체 맞춤이 정한다.
-function fitAll(map, framing, bounds, options) {
-  if (!framing.stop) { fitTo(map, bounds, options); return }
+function fitAll(map, stop, bounds, options) {
+  if (!stop) { fitTo(map, bounds, options); return }
   const zoom = map.cameraForBounds(bounds, options)?.zoom
-  if (zoom != null) moveTo(map, { ...framing.stop, zoom, duration: Math.min(framing.stop.duration, options.duration) })
+  if (zoom != null) moveTo(map, { ...stop, zoom, duration: Math.min(stop.duration, options.duration) })
 }
 
 function isHidden(map) {
@@ -220,13 +220,19 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     fit?.(0)
   }, [isVisible, mapLoaded])
 
+  // 인물이 바뀌면 앞 인물에서 고른 정차지는 잊는다. 새 여정은 장소보다 늦게 올 수 있어 정차지 effect를 기다리지 않는다.
+  useEffect(() => { framingRef.current.stop = null }, [personId])
+
   useEffect(() => {
     if (!mapLoaded) return
     const map = mapRef.current
     if (!map) return
 
-    // 이 요청보다 먼저 고른 정차지는 응답의 전체 맞춤을 막지 않는다. 뒤에 고른 것만 정차지 effect가 다시 적는다.
-    framingRef.current.stop = null
+    // 이 요청보다 먼저 고른 정차지는 응답의 전체 맞춤을 막지 않는다(정차지 effect는 옮길 때마다 새 객체를 적는다).
+    // 숨은 동안 인물의 장소를 다시 받은 것은 다르다. 연표에서 사건을 열고 닫았을 뿐이라 고른 정차지가 그대로 가운데다.
+    // stop은 정차지 effect의 것이므로 여기서 지우지 않는다 — 미룬 투어 맞춤도 나중에 그것을 읽는다.
+    const before = framingRef.current.stop
+    const askedHidden = isHidden(map)
 
     // personId가 있으면 인물 기준 장소 fetch(장소 클릭으로 selectedNode가 바뀌어도 맵 장소 유지).
     // personId 없으면 selectedNode 기준 기존 거동.
@@ -256,6 +262,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           (b, p) => b.extend([p.lng, p.lat]),
           new maplibregl.LngLatBounds([places[0].lng, places[0].lat], [places[0].lng, places[0].lat])
         )
+
+        const keepStop = personId && (askedHidden || isHidden(map))
 
         // 선택한 장소(isPrimary)의 사건 링을 펼친다.
         // 마커 클릭 경로는 클릭 핸들러에서 이미 "현재 줌"으로 링을 펼쳐 둔다(expandedPlace 선점).
@@ -300,7 +308,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
               ? { top: 70, bottom: sheet + 20, left: 40, right: 40 }
               : 80
             // outlier(원거리 장소)는 프레이밍에서 제외 — 근접 무리가 뭉치지 않게(마커는 그대로 렌더).
-            fitAll(map, framingRef.current, coreBounds(places) || bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration })
+            const { stop } = framingRef.current
+            fitAll(map, keepStop || stop !== before ? stop : null, coreBounds(places) || bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration })
           }
           // primary가 이미 펼쳐져 있으면(마커 클릭으로 현재 줌에서 펼친 경우) 카메라를 건드리지 않는다.
         }
@@ -341,7 +350,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
         fitWhenVisible(map, framingRef.current, 'tour', (duration) => {
           const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
           const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
-          fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration })
+          fitAll(map, framingRef.current.stop, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration })
         })
       }
     }
