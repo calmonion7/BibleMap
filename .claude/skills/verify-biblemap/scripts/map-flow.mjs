@@ -403,6 +403,55 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   };
   const upright = [[[360, 640], 560], [[390, 844], 700], [[1280, 820], 600], [[390, 844], 700, true], [[1280, 820], 600, true]];
 
+  // 재생하다 멈추고 비유·기적 표시를 눌러 연 안내 창도 카드 위에 남은 지도 안에 열린다
+  const popupWhilePlaying = async ([width, height]) => {
+    const where = `폰 ${width}×${height} 재생 중`;
+    const page = await openInOrder("#/tour/gospel-of-jesus", [width, height]);
+    await listed(page);
+    await page.getByRole("button", { name: "비유·기적" }).click();
+    await page.getByText(/위치 없는 비유 \d+건/).waitFor();
+    await settled(page);
+    await play(page);
+    await press(page, "일시정지");
+    // 15번째 정차지 가버나움에는 비유·기적 표시가 장소 표시와 겹쳐 있다
+    for (let i = 2; i <= 15; i++) {
+      await press(page, "다음 정차지");
+      await page.getByText(new RegExp(`^${i}/\\d+$`)).waitFor();
+    }
+    const marks = await settled(page), x = marks.width / 2;
+    let y = (marks.height - (await cardCovers(page))) / 2;
+    const upright = height > width;
+    if (upright) {
+      // 세운 폰은 지도 가운데를 「위치 없는 비유」 안내가 덮는다. 지도를 조금 밀어 표시를 그 아래로 내린다
+      const box = await page.locator("canvas.maplibregl-canvas").boundingBox(), from = box.y + y + 60;
+      await page.mouse.move(box.x + x, from);
+      await page.mouse.down();
+      await page.mouse.move(box.x + x, from + 60, { steps: 12 });
+      await page.waitForTimeout(500); // 멈췄다가 떼야 지도가 더 미끄러지지 않는다
+      await page.mouse.up();
+      await settled(page);
+      y += 60;
+    }
+    await page.locator("canvas.maplibregl-canvas").click({ position: { x, y } });
+    const popup = page.locator(".maplibregl-popup", { hasText: /✨ 기적|📜 비유/ });
+    await popup.waitFor();
+    await settled(page); // 안내 창을 들이려 지도가 옮겨진다
+    const top = await page.locator("canvas.maplibregl-canvas").evaluate((c) => c.getBoundingClientRect().top);
+    const card = await page.getByRole("button", { name: "재생 종료" }).evaluate((b) => b.parentElement.parentElement.getBoundingClientRect().top);
+    const hidden = await popup.evaluate((el, [top, card]) => {
+      const parts = { 이름: el.querySelector(".maplibregl-popup-content > div > div:nth-child(2)"), 닫기: el.querySelector(".maplibregl-popup-close-button") };
+      return Object.entries(parts).flatMap(([what, part]) => {
+        const r = part.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return r.top >= top && r.bottom <= card && r.left >= 0 && r.right <= innerWidth && (at === part || part.contains(at)) ? [] : [`${what}(위 ${r.top} 아래 ${r.bottom})`];
+      });
+    }, [top, card]);
+    ok(`${where}: 비유·기적 안내 창의 이름과 닫기가 카드 위 지도 안에 있고 가리지 않는다`, hidden.length === 0, `${hidden.join(" · ")} · 지도 위 끝 ${top} · 카드 위 끝 ${card}`);
+    // 창이 들어갈 만큼 지도가 남는 세운 폰은 창 전체가, 모자라는 눕힌 폰은 설명을 가장 작게(40px) 줄인 창이 놓인다
+    const { bottom, body } = await popup.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, body: el.querySelector("[data-pm-body]").offsetHeight }));
+    ok(`${where}: 안내 창이 ${upright ? "통째로 카드 위에 있다" : "설명을 줄여 자리에 맞춘다"}`, upright ? bottom <= card : body <= 40, `창 아래 끝 ${bottom} · 카드 위 끝 ${card} · 설명 높이 ${body}`);
+    await snap(`10-playing-popup-${width}`, page);
+  };
+
   // 주소로 바로 연 전체 보기는 장소와 여정 가운데 무엇이 먼저 와도 같은 자리에 멈춘다. 여정이 오면 목록이 왼쪽에 나타나 지도가 좁아진다
   const journey = /\/person\/[^/?]+\/journey(\?|$)/, tourData = /\/tour\/[^/?]+(\?|$)/;
   /** 지도 전체에서 표시가 있는 자리들(4px 간격)과 그 끝에서 지도 끝까지의 거리. 12px 간격으로 먼저 찾고 그 둘레만 촘촘히 본다. step 이 12 면 둘레는 보지 않는다 */
@@ -1463,7 +1512,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     });
     ok(`${where}: 글을 끝까지 밀어도 창의 이름·장소·닫기가 가리지 않는다`, shown.hidden.length === 0 && Math.abs(shown.left) <= 1, `가린 것: ${shown.hidden.join(" / ")} · 남은 글 ${shown.left}px`);
     await snap(`${shot}-end`, page);
-  }), heightChanges, heightThenPick, ...lying.map((l) => () => playsLying(...l)), ...upright.map((u) => () => playsUpright(...u))].map(inTurn), heightAfterDrag(), journeyWhileDragging()]);
+  }), heightChanges, heightThenPick, ...lying.map((l) => () => playsLying(...l)), ...upright.map((u) => () => playsUpright(...u)), () => popupWhilePlaying([390, 844]), () => popupWhilePlaying([844, 390])].map(inTurn), heightAfterDrag(), journeyWhileDragging()]);
   await hiddenFirst(true);
   await hiddenFirst(false);
   await pickedThenAway(true);
