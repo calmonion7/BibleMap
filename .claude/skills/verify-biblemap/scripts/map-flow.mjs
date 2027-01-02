@@ -1,4 +1,4 @@
-// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기.
+// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기, 지도에 나오는 모든 장소의 장소 화면.
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
 import { drive, walkJourney } from "./lib.mjs";
 
@@ -40,7 +40,7 @@ async function tapOverlap(page, ok, where, { phone = false } = {}) {
   return seen;
 }
 
-await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
+await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }) => {
   let page = await open("#/");
   const tab = (name) => page.getByRole("button", { name, exact: true }).click();
   await page.getByRole("heading", { name: "성경 인물 탐험" }).waitFor();
@@ -659,4 +659,28 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   await hiddenFirst(false);
   await pickedThenAway(true);
   await pickedThenAway(false);
+
+  // 지도에 나오는 장소는 모두 장소 화면이 열리고 제목이 이름이다. 인물 지도가 받는 장소를 전부 물어본다
+  const get = async (path) => { const r = await fetch(`${BASE}/api${path}`); return { status: r.status, body: r.ok ? await r.json() : null }; };
+  const ids = new Set();
+  for (const person of (await get("/persons/curated")).body) for (const { id } of (await get(`/node/${person.id}/places`)).body.places) ids.add(id);
+  const shut = [];
+  for (const id of ids) {
+    const { status, body } = await get(`/place/${id}`);
+    if (status !== 200 || body.nameKo === id) shut.push(`${id} ${status}`);
+  }
+  ok("지도에 나오는 장소는 모두 장소 화면이 열리고 제목이 이름이다", ids.size > 0 && shut.length === 0, `장소 ${ids.size}곳 가운데 ${shut.length}곳: ${shut.slice(0, 5).join(" / ")}`);
+
+  const title = () => page.locator("[data-place-view] h1").innerText();
+  page = await open("#/place/recmL1lWBqWP3mAq3");
+  await page.locator('[data-place-view="recmL1lWBqWP3mAq3"]').waitFor();
+  ok("갈릴리의 장소 화면 제목이 갈릴리다", (await title()) === "갈릴리", await title());
+
+  // 정리해 둔 파일에 없는 장소(시돈)는 그래프의 사건이 연도와 함께 나온다
+  page = await open("#/place/recxiSg5QZWkj9Hy3");
+  await page.locator('[data-place-view="recxiSg5QZWkj9Hy3"]').waitFor();
+  const rows = await page.locator("[data-place-event]").allInnerTexts();
+  ok("시돈의 장소 화면이 열리고 제목이 시돈이다", (await title()) === "시돈", await title());
+  ok("시돈의 사건 줄마다 연도가 보인다", rows.length > 0 && rows.every((row) => /(BC|AD) \d+/.test(row)), `사건 ${rows.length}줄: ${rows.join(" / ").replaceAll("\n", " ")}`);
+  await snap("13-place-graph");
 });
