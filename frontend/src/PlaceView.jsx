@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { apiGet } from './api'
 import Spinner from './Spinner'
 import { TYPE_COLOR } from './theme'
+import { parseYear } from './dates'
 
 // 장소 페이지(task#270) — 이 곳의 배경·핵심 구절·거쳐 간 인물·그곳의 사건을 한 화면에.
 // 데이터는 `/place/{id}` 하나(신규 저작 0). 컨텍스트 없는 좌표 전용 장소도 인물·사건만으로 열린다.
@@ -106,7 +107,7 @@ export default function PlaceView({ placeId, onSelectPerson, onSelectNode, verse
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                    <span style={{ fontSize: 11, color: 'var(--ink-faint)', flexShrink: 0, minWidth: 62 }}>{e.yearLabel}</span>
+                    <span style={{ fontSize: 11, color: 'var(--ink-faint)', flexShrink: 0, minWidth: 62 }}>{e.yearLabel || parseYear(e.startDate)}</span>
                     <span style={{ fontFamily: 'var(--serif)', fontSize: 14, color: 'var(--ink)' }}>{e.nameKo}</span>
                   </div>
                   {e.personNameKo && (
