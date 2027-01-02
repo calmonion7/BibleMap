@@ -61,12 +61,16 @@ function fitAll(map, framing, bounds, options) {
   if (zoom != null) moveTo(map, { ...framing.stop, zoom })
 }
 
-// 장소 응답의 맞춤(fit)을 한다. 숨은 지도에서는 미루고, 다시 맞출 까닭은 보이는 지도에서 마지막으로 맞춘 것(framed)과 견줘 여기서만 정한다:
+// 전체로 맞추는 것은 장소 응답의 맞춤(fit)이든 투어 전체(tour)든 여기서만 한다. 숨은 지도에서는 미룬다.
+// fit이 있으면 카메라는 그것의 것이라 tour는 버린다. tour는 투어가 온 뒤 보이는 지도에서 한 번만 맞춘다.
+// fit을 다시 맞출 까닭은 보이는 지도에서 마지막으로 맞춘 것(framed)과 견줘 정한다:
 // 아직 맞춘 적이 없거나, 새 장소를 골랐거나, 지도 옆에 여정 목록이 나타나거나 없어졌을 때. 전체 보기로 돌아가는 것은 까닭이 아니다.
 // 응답이 온 것이나 지도 폭으로 짐작하지 않는다: 같은 것을 다시 받거나 탭을 바꾸거나 폰을 돌려도 달라져, 사용자가 확대한 배율이 풀린다.
 function frame(map, framing, { always = false, again = false } = {}) {
-  const { fit, framed, listed, beside } = framing
-  if (!fit || !map.getContainer().clientWidth) return
+  const { fit, tour, framed, listed, beside } = framing
+  if (!map.getContainer().clientWidth) return
+  framing.tour = null
+  if (!fit) { tour?.(); return }
   const due = always || !framed || (fit.place && fit.place !== framed.place) || (beside && framed.listed !== listed)
   framing.framed = { id: fit.id, place: fit.place, listed }
   if (due) fit.run(again)
@@ -86,8 +90,9 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // stop = 고른 정차지의 카메라, goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
   // listed = 지금 여정에 정차지가 있는가. beside = 여정 목록의 자리가 지도 옆인가(listBeside).
   // fit = 장소 응답의 맞춤 { run, id: 요청한 대상, place: 고른 장소의 id 또는 null }. 인물이든 투어든 이것이 있으면 카메라는 장소 응답의 것이다.
-  // framed = 보이는 지도에서 마지막으로 맞춘 것 { id, place, listed }. 대상(id)이 바뀌면 null. 다시 맞출지는 frame이 이것과 견줘 정한다.
-  const framingRef = useRef({ stop: null, goal: null, fit: null, framed: null, listed: false, beside: false })
+  // framed = 보이는 지도에서 마지막으로 맞춘 fit { id, place, listed }. 대상(id)이 바뀌면 null. 다시 맞출지는 frame이 이것과 견줘 정한다.
+  // tour = 아직 하지 않은 투어 전체 맞춤(함수). 보이는 지도에서 무엇이든 맞추면 null.
+  const framingRef = useRef({ stop: null, goal: null, fit: null, tour: null, framed: null, listed: false, beside: false })
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
   const [noLocation, setNoLocation] = useState(false) // 선택 노드의 /places가 빈 배열일 때 안내
@@ -169,7 +174,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (popupRef.current) { popupRef.current.remove(); popupRef.current = null }
       expandPlaceRef.current = null
       expandedPlaceRef.current = null
-      framingRef.current = { ...framingRef.current, stop: null, goal: null, fit: null, framed: null } // listed와 beside는 지도가 아니라 여정 목록의 것이라 남긴다
+      framingRef.current = { ...framingRef.current, stop: null, goal: null, fit: null, tour: null, framed: null } // listed와 beside는 지도가 아니라 여정 목록의 것이라 남긴다
       mapRef.current = null
       setMapLoaded(false)
       sizes.disconnect()
@@ -340,19 +345,20 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.getSource('journey-stops-source').setData(buildJourneyStopsGeoJSON(stops))
     map.getSource('journey-active-source').setData(EMPTY_GEOJSON) // 새 인물 선택 시 강조 초기화
 
-    // 장소 응답이 맞춘 것이 없는 투어는 여기서 정차지 전체에 맞춘다 — 고른 장소의 응답이 뒤에 오면 places effect가 그 장소로 옮긴다.
-    if (!framingRef.current.fit && !personId) {
-      const coord = stops.filter((s) => s.lng != null && s.lat != null)
-      if (coord.length > 0) {
-        const bounds = coord.reduce(
-          (b, s) => b.extend([s.lng, s.lat]),
-          new maplibregl.LngLatBounds([coord[0].lng, coord[0].lat], [coord[0].lng, coord[0].lat]),
-        )
-        const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
-        const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
-        fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
-      }
+    // 투어는 정차지 전체에 맞춘다 — 고른 장소의 응답이 뒤에 오면 places effect가 그 장소로 옮긴다.
+    // 「개요」부터 열면 지도가 숨어 있어 나중에 불린다. 그사이 창이 바뀔 수 있어 화면 크기는 맞출 때 읽는다.
+    const coord = personId ? [] : stops.filter((s) => s.lng != null && s.lat != null)
+    framingRef.current.tour = coord.length === 0 ? null : () => {
+      map.resize() // 막 나타난 지도는 아직 숨어 있던 때의 크기(400×300)로 알고 있다
+      const bounds = coord.reduce(
+        (b, s) => b.extend([s.lng, s.lat]),
+        new maplibregl.LngLatBounds([coord[0].lng, coord[0].lat], [coord[0].lng, coord[0].lat]),
+      )
+      const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
+      const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
+      fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
     }
+    frame(map, framingRef.current, { again: true })
   }, [journeyStops, mapLoaded, personId])
 
   // 재생 점진 경로선(task#223) — 현재 정차지까지의 좌표만 그려 진행에 따라 선이 자라난다.

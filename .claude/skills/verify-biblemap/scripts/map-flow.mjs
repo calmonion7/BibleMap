@@ -603,6 +603,38 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     sameMarks(`${where} 다른 투어에 갔다가 돌아와도`, plain.marks, await settled(plain.page));
     await snap(`11-order-tour-${size[0]}`, plain.page);
   };
+  // 투어 목록에서 고르면 「개요」부터 열려, 지도가 숨은 채 준비되고 투어가 온다. 거기서 「여정」을 열거나 바로 재생해도 주소로 바로 연 지도와 같다
+  const fromTourIntro = async (size, playing) => {
+    const [plain, opened] = await Promise.all([false, true].map(async (intro) => {
+      const page = await openInOrder(intro ? "#/tours" : "#/tour/gospel-of-jesus", size);
+      if (intro) {
+        const ready = page.waitForResponse(tiles);
+        await page.getByRole("button", { name: /^예수의 생애/ }).click();
+        await ready;
+        await page.getByText(/^정차지 \d+곳$/).waitFor();
+        if (!playing) await comeBack(page);
+      } else {
+        await listed(page);
+        await settled(page);
+      }
+      // 재생은 첫 장소에서 멈춰 둔다. 바쁘면 재기 전에 다음 장소로 넘어간다
+      if (playing) { await play(page); await page.getByRole("button", { name: "일시정지" }).click(); }
+      const marks = await settled(page);
+      if (intro) await snap(`11-intro-tour-${size[0]}${playing ? "-play" : ""}`, page);
+      // 미뤄 둔 맞춤은 처음 보일 때 한 번뿐이다. 탭을 열 때마다 맞추면 확대한 것이 풀린다
+      if (intro && !playing) {
+        await page.locator("[data-open-place]").nth(3).locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+        await settled(page);
+        await zoomIn(page);
+        const zoomed = await zoomIn(page);
+        await leave(page);
+        await comeBack(page);
+        sameMarks(`${size.join("×")} 투어: 개요를 보다가 연 여정에서 장소를 골라 확대하고 연표에 다녀와도`, zoomed, await settled(page));
+      }
+      return marks;
+    }));
+    sameMarks(`${size.join("×")} 투어: 목록에서 골라 개요를 보다가 ${playing ? "재생해도, 바로 연 여정에서 재생한 것과" : "여정을 열어도, 바로 연 것과"}`, plain, opened);
+  };
   const journeyFails = async (size) => {
     const page = await openInOrder("#/person/daniel", size, { first: places, broke: journey });
     const marks = await settled(page);
@@ -652,6 +684,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     () => [...[...sizes, [390, 844]].map(whileAway), turnsWhileAway([1280, 820], [1100, 820]), turnsWhileAway([640, 360], [360, 640]), pickedWhileAway([1280, 820])],
     () => [...sizes, [390, 844]].map((size) => looksAtEvent(size)),
     () => [looksAtEvent([390, 844], true), eventBeforeMap([390, 844]), eventBeforeMap([1280, 820])],
+    () => [...sizes, [390, 844]].flatMap((size) => [fromTourIntro(size, false), fromTourIntro(size, true)]),
   ]) {
     await closeAll();
     await Promise.all(batch());
