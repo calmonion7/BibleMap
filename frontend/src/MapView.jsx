@@ -92,7 +92,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 사건 링 펼침 제어 — selection effect가 자동 펼침을 위해 공유한다.
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }. 창을 닫은 뒤에는 id가 null
-  const expandingIdRef = useRef(null)        // 펼치기 시작한 장소의 id. 사건 응답을 기다리는 동안에도 안다
+  const tappedRef = useRef(null)             // 지도의 표시를 눌러 고른 장소 { id, folded: 그 누름이 둘레의 사건을 접었는가 }. 펼침과 따로 움직인다
   const closedRef = useRef(false)            // 인물의 지도에 연 창이 없는가(고른 것이 없거나 인물 자신)
   // stop = 고른 정차지의 카메라, later = 정차지를 지금 대상(personId·selectedNode)보다 나중에 골랐는가. goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
   // listed = 지금 여정에 정차지가 있는가. beside = 여정 목록의 자리가 지도 옆인가(listBeside).
@@ -162,14 +162,15 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (late) { sizes.unobserve(container); sizes.observe(container) }
     })
 
-    const ring = createRingController(map, { expandedPlaceRef, expandingIdRef, closedRef, setError })
+    const ring = createRingController(map, { expandedPlaceRef, closedRef, setError })
     expandPlaceRef.current = ring.expandPlace
+    const onTapPlace = (id, folded = false) => { tappedRef.current = { id, folded }; onSelectNode(id) }
 
     // load는 바탕 타일을 다 받아야 오므로, 타일 서버가 느리거나 오류면 표시까지 막힌다 — 타일과 무관한 style.load를 쓴다.
     // WebGL이 끊겼다 살아나면 다시 오므로 once. 콜백으로 넘기면 안에서 난 오류를 maplibre가 삼켜 promise로 받는다.
     map.once('style.load').then(() => {
       setupMapSources(map)
-      registerEventHandlers(map, { ...ring, onSelectNode, popupRef, expandedPlaceRef, onJourneyStopClick: onStopSelect, onOpenPlace: (id) => onOpenPlaceRef.current?.(id) })
+      registerEventHandlers(map, { ...ring, onSelectNode, onTapPlace, popupRef, expandedPlaceRef, onJourneyStopClick: onStopSelect, onOpenPlace: (id) => onOpenPlaceRef.current?.(id) })
       // 컨테이너 실효 크기로 캔버스 동기화 — 모바일 최초 진입 시 캔버스가 미확정 크기로 생성돼
       // fitBounds가 세계축소로 클램프되던 문제 방지(task#251). setMapLoaded 전에 호출해 프레이밍 effect보다 선행.
       map.resize()
@@ -182,6 +183,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (popupRef.current) { popupRef.current.remove(); popupRef.current = null }
       expandPlaceRef.current = null
       expandedPlaceRef.current = null
+      tappedRef.current = null
       framingRef.current = { ...framingRef.current, stop: null, goal: null, fit: null, tour: null, framed: null } // later·listed·beside·shown은 지도가 아니라 화면의 것이라 남긴다
       mapRef.current = null
       setMapLoaded(false)
@@ -238,8 +240,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
 
     // stop은 여기서 지우지 않는다 — 미룬 투어 맞춤도 나중에 그것을 읽는다.
     framingRef.current.fit = null
-    // 표시를 눌러 연 동안만 안다. 창을 닫거나 다른 것을 고른 뒤 검색·상세 시트에서 다시 고르면 그 장소로 맞춘다.
-    if (expandingIdRef.current !== selectedNode) expandingIdRef.current = null
+    // 표시를 눌러 고른 동안만 안다. 창을 닫거나 다른 것을 고른 뒤 검색·상세 시트에서 다시 고르면 그 장소로 맞춘다.
+    if (tappedRef.current?.id !== selectedNode) tappedRef.current = null
     // 창을 닫아도 둘레에 펼친 사건은 남는다. 같은 장소를 다시 누르거나 검색하면 처음처럼 열리게 그것이 어느 장소인지만 잊는다.
     closedRef.current = personId != null && (selectedNode == null || selectedNode === personId)
     if (closedRef.current && expandedPlaceRef.current) expandedPlaceRef.current.id = null
@@ -282,8 +284,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
         )
 
         // 선택한 장소(isPrimary)의 사건 링을 펼친다.
-        // 마커 클릭 경로는 클릭 핸들러에서 이미 "현재 줌"으로 링을 펼치기 시작한다(expandingIdRef).
-        // 그 경우 여기서 카메라를 건드리지 않는다 → 클릭 시 줌이 튀지 않고 링이 그 자리에서 보인다.
+        // 마커 클릭 경로는 클릭 핸들러에서 이미 "현재 줌"으로 링을 펼치거나 접는다(tappedRef).
+        // 그 경우 여기서 카메라를 건드리지 않는다 → 클릭 시 줌이 튀지 않고 링이 그 자리에서 보인다(투어에서 접은 것만 그 장소로 맞춘다).
         // 링 반경 R은 표시 줌에서 80px(고정 화면 반경)이라, 장소 점만 보이면 링도 자동으로 보인다.
         // 아직 안 펼친 primary(=검색·사이드패널 선택)만 적당한 줌으로 가져온 뒤 "정착된 줌"에서
         // 펼친다(R을 정착 줌에서 계산해야 화면 밖으로 안 날아간다 — task 15에서 어긋났던 지점).
@@ -333,11 +335,12 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           map.once('moveend', moveEndHandler)
           autoExpandTimer = setTimeout(expand, 700)
         }
-        // primary가 이미 펼쳐져 있거나 펼치는 중이면(마커 클릭으로 현재 줌에서 펼친 경우) 지금은 카메라를 건드리지 않는다.
-        const expanded = primary && (expandedPlaceRef.current?.id === primary.id || expandingIdRef.current === primary.id)
+        // primary가 이미 펼쳐져 있거나 표시를 눌러 고른 것이면 지금은 카메라를 건드리지 않는다.
+        const tapped = tappedRef.current
+        const inPlace = primary && (expandedPlaceRef.current?.id === primary.id || (tapped?.id === primary.id && (personId || !tapped.folded)))
         const framing = framingRef.current
-        framing.fit = { run, id: fetchId, place: expanded ? null : primary?.id ?? null }
-        if (expanded) framing.framed = { id: fetchId, place: null, listed: framing.listed }
+        framing.fit = { run, id: fetchId, place: inPlace ? null : primary?.id ?? null }
+        if (inPlace) framing.framed = { id: fetchId, place: null, listed: framing.listed }
         else frame(map, framing)
       })
       .catch((e) => {

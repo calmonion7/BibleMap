@@ -92,7 +92,7 @@ function wirePlaceLink(popup, onOpenPlace) {
   if (el) el.addEventListener('click', () => onOpenPlace(el.getAttribute('data-open-place')))
 }
 
-export function registerEventHandlers(map, { collapseRing, collapseSpider, expandPlace, spiderifyPlaces, onSelectNode, popupRef, expandedPlaceRef, onJourneyStopClick, onOpenPlace }) {
+export function registerEventHandlers(map, { collapseRing, collapseSpider, expandPlace, spiderifyPlaces, onSelectNode, onTapPlace, popupRef, expandedPlaceRef, onJourneyStopClick, onOpenPlace }) {
   // 비유·기적은 맨 위에 그려진다 — 겹친 곳을 누르면 그 팝업만 열리고 아래 표시는 반응하지 않는다.
   // 한 클릭의 처리들은 이벤트 객체를 함께 쓴다. 여기서 지도가 바로 옮겨질 수 있어(reduced-motion)
   // 뒤의 처리가 누른 점을 다시 조회하면 못 찾는다 — 그래서 맨 먼저 등록하고 이벤트에 표시한다.
@@ -131,6 +131,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
 
     if (expandedPlaceRef.current?.id === id) {
       collapseRing()
+      e.folded = id // 접기만 한다. 장소를 고르는 것은 같은 클릭의 여정 번호 처리다(번호가 없는 장소는 접히기만 한다)
       return
     }
 
@@ -148,7 +149,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
       .addTo(map)
     popupRef.current = popup
     wirePlaceLink(popup, onOpenPlace)
-    if (id) onSelectNode(id)
+    if (id) onTapPlace(id)
   })
 
   map.on('mouseenter', 'places-circle', () => {
@@ -175,7 +176,7 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
       .addTo(map)
     popupRef.current = popup
     wirePlaceLink(popup, onOpenPlace)
-    if (id) onSelectNode(id)
+    if (id) onTapPlace(id)
   })
 
   map.on('mouseenter', 'place-spider-circle', () => {
@@ -218,7 +219,9 @@ export function registerEventHandlers(map, { collapseRing, collapseSpider, expan
     if (hitsPm(e)) return
     const { idx, placeId } = e.features[0].properties
     if (onJourneyStopClick && idx != null) onJourneyStopClick(idx) // idx는 장소 그룹 인덱스(activeStopIdx와 동일)
-    if (placeId) onSelectNode(placeId) // 다른 장소 핀과 동일하게 상세 시트도 연다
+    // 다른 장소 핀과 동일하게 상세 시트도 연다
+    if (placeId && e.folded === placeId) onTapPlace(placeId, true)
+    else if (placeId) onSelectNode(placeId)
   })
 
   map.on('mouseenter', 'journey-stop-circle', () => {

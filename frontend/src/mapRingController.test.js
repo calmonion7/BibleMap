@@ -17,10 +17,9 @@ const explodingMap = {
 
 const make = () => {
   const ref = { current: { stale: true } }
-  const expandingIdRef = { current: 'stale' }
   const errors = []
-  const ctl = createRingController(explodingMap, { expandedPlaceRef: ref, expandingIdRef, closedRef: { current: false }, setError: (v) => errors.push(v) })
-  return { ctl, ref, expandingIdRef, errors }
+  const ctl = createRingController(explodingMap, { expandedPlaceRef: ref, closedRef: { current: false }, setError: (v) => errors.push(v) })
+  return { ctl, ref, errors }
 }
 
 describe('createRingController — 생성 계약', () => {
@@ -37,11 +36,6 @@ describe('createRingController — 생성 계약', () => {
     expect(ref.current).toBeNull()
   })
 
-  it('맵 재초기화 시 펼치기 시작한 장소도 비운다', () => {
-    const { expandingIdRef } = make()
-    expect(expandingIdRef.current).toBeNull()
-  })
-
   it('생성만으로는 맵을 건드리지 않는다', () => {
     expect(() => make()).not.toThrow()
   })
@@ -51,13 +45,6 @@ describe('펼쳐진 것이 없을 때의 조기 반환', () => {
   it('collapseRing은 아무 일도 하지 않는다 (맵 미접근)', () => {
     const { ctl } = make()
     expect(() => ctl.collapseRing()).not.toThrow()
-  })
-
-  it('collapseRing은 사건을 기다리던 장소를 잊는다', () => {
-    const { ctl, expandingIdRef } = make()
-    expandingIdRef.current = 'place'
-    ctl.collapseRing()
-    expect(expandingIdRef.current).toBeNull()
   })
 
   it('collapseSpider도 아무 일도 하지 않는다', () => {
