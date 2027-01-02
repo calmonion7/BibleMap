@@ -14,7 +14,7 @@ description: 프론트 UI 개발자 — frontend/src/ 의 React 컴포넌트·�
 - **내비게이션**: 라우터 없음 — `useStageNavigation.js` 스테이지 상태 머신 + `urlState.js` 해시 직렬화. 스테이지·딥링크를 추가하면 양쪽과 push/replace 조건을 함께 갱신한다.
 - **모바일 우선**: 브레이크포인트 768(`constants.js`). 사용자 피드백은 대개 실폰 기준이므로 maxWidth 중앙정렬 같은 데스크톱 전용 수정으로 끝내지 않는다.
 - **MapView는 항상 마운트**(언마운트 대신 `display:none`) 규약 유지.
-- **지도 카메라**를 고치기 전에는 `ARCHITECTURE.md`의 지도 프레이밍 문단과 `.forge/retro/`의 `261229-…-landscape-phone-map-camera`·`270102-…-map-resize-cuts-drag`·`270102-…-hidden-map-deferred-fit`을 읽는다. 지도 확인이 모두 통과해도 움직이는 도중·숨은 탭·돌린 폰에서 어긋난 적이 있다.
+- **지도 카메라**(맞춤·크기·padding·지도가 준비되는 때)를 고치기 전에는 `ARCHITECTURE.md`의 지도 프레이밍 문단과 `.forge/retro/`의 `261229-…-landscape-phone-map-camera`·`270102-…-map-resize-cuts-drag`·`270102-…-map-ready-early-camera-races`·`270102-…-hidden-map-deferred-fit`을 읽는다. 지도 확인이 모두 통과해도 움직이는 도중·숨은 탭·돌린 폰에서 어긋난 적이 있다.
 - 아이콘은 lucide-react, 인물/책 인장은 `personSymbols.jsx`/`bookSymbols.jsx`의 컴포넌트를 재사용.
 
 ## 검증
