@@ -1,7 +1,7 @@
-"""장소를 지나는 큐레이션 인물 엔드포인트.
+"""장소 페이지와 장소를 지나는 큐레이션 인물 엔드포인트.
 
-person_events/<slug>.json 의 occursAt 배열을 검사해 place_id 를 포함하는
-인물을 필터링한다. Neo4j 조회 없이 파일만으로 결정적.
+인물과 여정 사건은 person_events/<slug>.json 의 occursAt[0](정차 장소)으로 파일에서 찾는다.
+장소 페이지는 파일에 없는 이름·좌표·사건을 지도와 같은 그래프(Neo4j)에서 읽는다.
 era/이름 매핑은 curated.py를 단일 출처로 import한다(드리프트 방지)."""
 import functools
 import logging
@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from .. import overlays
 from ..curated import CURATED, ERA_ORDER, person_events
+from ..db import get_driver
 from ..overlays import curated_person_id
 
 logger = logging.getLogger(__name__)
@@ -105,28 +106,75 @@ def _place_events(place_id: str) -> list[dict]:
     return unique
 
 
+def _graph_place(place_id: str) -> tuple[dict, list[dict]]:
+    """그래프의 장소(이름·좌표)와 그곳의 사건(연대순). Place 노드가 없으면 ({}, []).
+
+    큐레이션 여정에 있는 사건은 뺀다 — 그 사건의 장소는 여정의 정차지로만 정하는데, 중복 정리(ADR-0016)
+    때 그래프에서 다른 장소와도 이어진 것이 있다(멜리데의 난파가 그레데와도 이어짐).
+    """
+    with get_driver().session() as session:
+        record = session.run(
+            """
+            MATCH (p:Place {theographic_id: $id})
+            OPTIONAL MATCH (e:Event)-[:OCCURS_AT]->(p)
+            WITH p, e ORDER BY e.sortKey, e.theographic_id
+            RETURN p, collect(e) AS events
+            """,
+            id=place_id,
+        ).single()
+    if record is None:
+        return {}, []
+
+    p = record["p"]
+    lat, lng = p.get("latitude"), p.get("longitude")
+    place = {
+        "name": p.get("name"),
+        "nameKo": p.get("nameKo") or p.get("name"),
+        "lat": float(lat) if lat is not None else None,
+        "lng": float(lng) if lng is not None else None,
+    }
+    curated_ids = {evt["id"] for slug in CURATED for evt in person_events(slug)}
+    events = [
+        {
+            "id": e["theographic_id"],
+            "nameKo": e.get("nameKo") or e.get("title"),
+            "yearLabel": e.get("yearLabel"),
+            "startDate": e.get("startDate"),
+            "sortKey": e.get("sortKey"),
+            "context": e.get("context"),
+            "personSlug": None,
+            "personNameKo": None,
+        }
+        for e in record["events"]
+        if e["theographic_id"] not in curated_ids
+    ]
+    return place, events
+
+
 @router.get("/place/{place_id}")
 def get_place(place_id: str):
     """장소 페이지(task#270) — 배경·핵심 구절 + 좌표 + 거쳐 간 큐레이션 인물 + 그곳의 사건.
 
-    컨텍스트가 없는 좌표 전용 장소도 200으로 응답한다(빈 폴백) — 지도 마커 어디서 들어와도
-    화면이 열려야 하기 때문. 넷 다 비면 그때 404.
+    지도에 나오는 장소는 모두 열려야 하므로 지도처럼 그래프의 장소도 읽는다. 이름과 좌표는 파일 값이
+    먼저고, 사건은 정차지로 정해진 것이 없을 때만 그래프의 사건으로 채운다.
+    파일의 네 출처가 비고 그래프에도 없으면 404.
     """
     ctx = overlays.place_context().get(place_id) or {}
     coords = overlays.place_coords().get(place_id) or {}
     persons = _place_to_persons(place_id)
-    events = _place_events(place_id)
+    node, graph_events = _graph_place(place_id)
+    events = _place_events(place_id) or graph_events
 
-    if not ctx and not coords and not persons and not events:
+    if not ctx and not coords and not persons and not events and not node:
         raise HTTPException(status_code=404, detail="unknown place")
 
     return JSONResponse(
         content={
             "placeId": place_id,
-            "nameKo": coords.get("nameKo") or ctx.get("nameKo") or place_id,
-            "name": coords.get("name"),
-            "lat": coords.get("lat"),
-            "lng": coords.get("lng"),
+            "nameKo": coords.get("nameKo") or ctx.get("nameKo") or node.get("nameKo") or place_id,
+            "name": coords.get("name") or node.get("name"),
+            "lat": coords.get("lat", node.get("lat")),
+            "lng": coords.get("lng", node.get("lng")),
             "background": ctx.get("background"),
             "keyVerse": ctx.get("keyVerse"),
             "keyVerseTextKo": ctx.get("keyVerseTextKo"),

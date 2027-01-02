@@ -116,7 +116,7 @@ BibleMap이 의존하는 외부 데이터·서비스·데이터베이스·인프
 - `persons.py` (4): `/persons/curated`, `/keypeople-cards`, `/person/{node_id}/connections`, `/person/{node_id}/relations`
 - `family.py` (1): `/person/{node_id}/family`
 - `journey.py` (1): `/person/{person_id}/journey`
-- `places.py` (2, `/place/{place_id}` 신규): `/place/{place_id}/curated-persons`, `/place/{place_id}`(task#270 — 배경·핵심 구절·좌표·거쳐간 인물·그곳의 사건을 한 응답으로. 넷 다 비면 404)
+- `places.py` (2, `/place/{place_id}` 신규): `/place/{place_id}/curated-persons`, `/place/{place_id}`(task#270 — 배경·핵심 구절·좌표·거쳐간 인물·그곳의 사건을 한 응답으로. 파일에 없는 이름·좌표와, 정차지로 정해진 사건이 없는 곳의 사건은 Neo4j에서 읽는다. 넷 다 비고 그래프에도 없으면 404)
 - `tours.py` (2): `/tours`, `/tour/{tour_id}`
 - `verses.py` (1): `/verse/{verse_id}/persons`
 - `words.py` (2): `/words/{book_id}`, `/words/{book_id}/verses` — 절 검색은 `verse_search.search_verses()`로 위임(이전엔 자체 구현)

@@ -158,7 +158,7 @@ mapped: 2026-10-24
 
 - **조용히 빈 200을 주는 쪽**: `backend/app/routes/events.py:119`(`/covenants`)·`:134`(`/messianic-prophecies`)·`:162`(`/topical-verses`)·`:177`(`/parables-miracles`), `backend/app/routes/tours.py:88-94`(주석에 "404 아님" 명시), `backend/app/routes/journey.py:84-88`, `backend/app/routes/persons.py:134`·`:177`, `backend/app/routes/reliance.py:99-101`, `backend/app/routes/family.py:47-48`·`:76-83`(**로그조차 없음**).
 - **404를 던지는 쪽**: `backend/app/routes/books.py:89-91`·`:155-157`·`:164-166`, `backend/app/routes/words.py:14-15`·`:25-26`.
-- **혼합형(신규, task#270)**: `GET /place/{place_id}`(`backend/app/routes/places.py`)는 `place_context`·`place_coords`·`_place_to_persons`·`_place_events` **네 출처가 전부 비어야** 404이고, 하나라도 있으면 나머지가 비어도 200 + 부분 빈 필드다. 세 번째 분류축이라 "이 라우트가 404를 던지는가"의 답이 라우트 단위가 아니라 **필드 조합 단위**로 갈린다.
+- **혼합형(신규, task#270)**: `GET /place/{place_id}`(`backend/app/routes/places.py`)는 `place_context`·`place_coords`·`_place_to_persons`·`_place_events` **네 출처가 전부 비고 그래프에도 `Place` 노드가 없어야** 404이고, 하나라도 있으면 나머지가 비어도 200 + 부분 빈 필드다. 세 번째 분류축이라 "이 라우트가 404를 던지는가"의 답이 라우트 단위가 아니라 **필드 조합 단위**로 갈린다.
 
 즉 `data/names_ko/books.json`이나 `data/word_distribution.json`이 사라지면 책·단어 라우트는 **전 책 404**가 되고, 나머지는 전부 정상 200 + 빈 화면이 된다. 어느 쪽인지 알려줄 헬스/레디니스 엔드포인트가 없다.
 
@@ -321,7 +321,7 @@ mapped: 2026-10-24
 
 **심각도: 낮음 · 시급도: 낮음**
 
-`backend/app/routes/books.py:61`(`maxsize=2048`, 키 `(book_id, n)`에서 `n` 무제한)·`books.py:105`(`maxsize=66`, 키 `book_id`)·`persons.py:221`·`persons.py:284`·`places.py:21`(각 `maxsize=256`)이 **검증되지 않은 경로 파라미터**를 캐시 키로 쓴다. 무의미한 키를 반복 호출하면 유효 엔트리를 밀어낼 수 있다. 무인증 공개 API라 접근은 자유롭다.
+`backend/app/routes/books.py:61`(`maxsize=2048`, 키 `(book_id, n)`에서 `n` 무제한)·`books.py:105`(`maxsize=66`, 키 `book_id`)·`persons.py:221`·`persons.py:284`·`places.py:22`(각 `maxsize=256`)이 **검증되지 않은 경로 파라미터**를 캐시 키로 쓴다. 무의미한 키를 반복 호출하면 유효 엔트리를 밀어낼 수 있다. 무인증 공개 API라 접근은 자유롭다.
 
 같은 부류가 task#267·270으로 2곳 늘었다: `backend/app/verse_search.py:12`의 `search_verses(term, book_id, match_en)`(`maxsize=256`)는 키가 **사용자 검색어 원문**이고, `backend/app/routes/places.py`의 신규 `_place_events(place_id)`(`maxsize=256`)는 `place_id`가 키다. 전자는 `/search`·`/words/{book}/verses` 양쪽에서 같은 캐시를 공유하므로 두 라우트의 서로 다른 질의가 같은 256슬롯을 다툰다.
 
@@ -389,7 +389,7 @@ mapped: 2026-10-24
 
 **심각도: 중간 · 시급도: 중간**
 
-창 크기는 두 갈래로 따라간다 — 캔버스 크기는 `MapView`의 `ResizeObserver`(maplibre의 `trackResize`는 껐다)가, 여정 목록이 덮는 높이는 `MapView`의 window `resize` 리스너가 맞춘다. 다만 전체 맞춤의 여백과 `isMobile`/`sheet` 값은 계산하는 때의 `window.innerWidth`/`innerHeight` 스냅샷이라, 창이 바뀌었다고 다시 계산되지는 않는다.
+창 크기는 두 갈래로 따라간다 — 캔버스 크기는 `MapView`의 `ResizeObserver`(maplibre의 `trackResize`는 껐다)가, 여정 목록이 덮는 높이는 `MapView`의 window `resize` 리스너가 맞춘다. 다만 전체 맞춤의 여백과 `isMobile`/`sheet` 값은 실제로 맞추는 때(지도가 숨은 동안 온 맞춤은 지도가 보이게 된 때)의 `window.innerWidth`/`innerHeight` 스냅샷이라, 창이 바뀌었다고 다시 계산되지는 않는다.
 
 카메라를 옮기거나 지도 크기를 알리는 effect가 6개(크기와 덮는 높이 `:194` · 장소 응답의 맞춤 `:218` · 다시 맞춤 `:331` · 투어 전체 맞춤 `:339` · 고른 정차지 `:376` · 탭이 보일 때의 크기 `:423`)로 흩어져 겹치는 deps를 공유한다. 카메라의 주인은 인물인지 투어인지가 아니라 장소 응답의 맞춤(`framingRef`의 `fit`)이 있는지로 정한다 — 있으면 인물이든 투어든 그것의 것이고, 투어 전체 맞춤은 `fit`이 없을 때만 한다. 둘 다 맞추는 것은 `:218`·`:331`·`:339`가 함께 쓰는 `frame`(`:69`) 하나이고, 숨은 지도에서는 보일 때까지 미룬다. 투어 전체는 보이는 지도에서 한 번만 맞춘다. `fit`은 보이는 지도에서 마지막으로 맞춘 것(`framed`)과 견줘, 아직 맞춘 적이 없거나 새 장소를 골랐거나 여정 목록이 지도 옆에 나타나거나 없어졌을 때만 맞춘다(지도가 보이는 채 시작한 장소 요청은 늘 맞춘다). `:259-261`은 `easeTo`에 `offset: undefined`를 넘기면 `Point.convert`가 던져 **React 루트가 통째로 언마운트되던** 크래시를 조건부 스프레드로 우회했음을 기록한다.
 
