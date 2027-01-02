@@ -168,12 +168,9 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 폰을 돌리거나 재생을 켜고 끄면 여정 목록의 자리(왼쪽·아래·없음)와 덮는 높이가 바뀐다. 이동은 시작할 때의 지도 크기로
   // 가운데를 정하고 전체 맞춤은 padding을 읽으므로, 카메라를 옮기는 아래 effect들보다 먼저 새 크기와 덮인 높이를 알린다.
   // shortPhone은 재생 중에 돌린 것을 알려 준다(재생 중에는 세우든 눕히든 listBeside가 false다).
-<<<<<<< HEAD
   // listShown은 여정이 늦게 와 목록이 뒤늦게 나타난 것을 알려 준다 — 지도는 여정보다 먼저 준비될 수 있다.
-=======
   // 창 높이만 바뀌면(주소창이 접히는 등) 목록의 자리는 그대로이고 덮는 높이만 바뀐다. 지도가 따라 튀지 않게 멈춘 뒤 한 번만
   // 알린다. 목표로 가는 중이면 기다리지 않는다 — 옛 높이를 기준으로 멈춘다. 손으로 미는 중이면 끊지 않고 뗄 때를 기다린다.
->>>>>>> refs/pipeline/main
   const isPlayback = playbackIdx != null
   const listShown = listBeside && journeyStops?.length > 0
   useEffect(() => {
@@ -182,15 +179,6 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     if (!map) return
     map.resize()
     setCover(map, framingRef.current, isPlayback)
-<<<<<<< HEAD
-  }, [mapLoaded, isPlayback, listBeside, listShown, shortPhone])
-
-  // 여정을 기다리는 동안 폰을 돌려 바뀐 폭은 여정 때문이 아니다 — 새 폭으로 적어 두어, 여정이 와도 사용자가 확대한 배율이 남는다.
-  useEffect(() => {
-    const { fit } = framingRef.current
-    if (fit) fit.width = mapContainer.current.clientWidth
-  }, [isPlayback, listBeside, shortPhone])
-=======
 
     let timer = null
     const followHeight = () => {
@@ -207,8 +195,13 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       window.removeEventListener('resize', followHeight)
       clearTimeout(timer)
     }
-  }, [mapLoaded, isPlayback, listBeside, shortPhone])
->>>>>>> refs/pipeline/main
+  }, [mapLoaded, isPlayback, listBeside, listShown, shortPhone])
+
+  // 여정을 기다리는 동안 폰을 돌려 바뀐 폭은 여정 때문이 아니다 — 새 폭으로 적어 두어, 여정이 와도 사용자가 확대한 배율이 남는다.
+  useEffect(() => {
+    const { fit } = framingRef.current
+    if (fit) fit.width = mapContainer.current.clientWidth
+  }, [isPlayback, listBeside, shortPhone])
 
   useEffect(() => {
     if (!mapLoaded) return

@@ -223,10 +223,6 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     await snap("9-phone-turned-all", page);
   };
 
-<<<<<<< HEAD
-  /** 다음에 여는 화면부터 지도의 시계를 늦출 수 있게 한다. 빠르기를 바꾸는 함수를 돌려준다 */
-  const slowable = async (page) => {
-=======
   /** 보이는 지도의 가운데에서 가로 ±160, 세로 ±110 안에 표시가 있는 자리들. 점이 많아 마우스를 옮기지 않고 지도에 바로 알린다 */
   const marks = (page, covered = 0) => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
     const box = c.getBoundingClientRect(), hits = [];
@@ -243,40 +239,21 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   /** 세운 폰에서 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮은 높이. 눕힌 폰은 목록이 왼쪽이라 0 */
   const coveredAt = ({ width, height }) => (width > height ? 0 : height * 0.42);
 
-  // 지도가 움직이는 도중에 목록 자리나 창 높이가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
-  const whileMoving = async (what, shot, { start, change, size = { width: 640, height: 360 }, sheet = 0 }) => {
-    const page = await open("#/tour/gospel-of-jesus", { phone: true });
->>>>>>> refs/pipeline/main
+  /** 다음에 여는 화면부터 지도의 시계를 늦출 수 있게 한다. 빠르기를 바꾸는 함수를 돌려준다 */
+  const slowable = async (page) => {
     await page.addInitScript(() => {
       const real = performance.now.bind(performance);
       let speed = 1, at = 0, from = 0;
       performance.now = () => at + (real() - from) * speed;
       window.clockSpeed = (to) => { at = performance.now(); from = real(); speed = to; };
     });
-<<<<<<< HEAD
     return (speed) => page.evaluate((to) => window.clockSpeed(to), speed);
   };
 
-  // 지도가 움직이는 도중에 목록 자리가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
-  const whileMoving = async (what, shot, { start, change, sheet = 0 }) => {
+  // 지도가 움직이는 도중에 목록 자리나 창 높이가 바뀌어도, 멈춘 뒤에 바뀐 것과 같은 곳에 멈춘다. 도중에 확실히 걸리게 그때만 시계를 늦춘다
+  const whileMoving = async (what, shot, { start, change, size = { width: 640, height: 360 }, sheet = 0 }) => {
     const page = await open("#/tour/gospel-of-jesus", { phone: true });
     const clock = await slowable(page);
-    /** 보이는 지도의 가운데에서 가로 ±160, 세로 ±110 안에 표시가 있는 자리들. 점이 많아 마우스를 옮기지 않고 지도에 바로 알린다 */
-    const marks = (covered = 0) => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
-      const box = c.getBoundingClientRect(), hits = [];
-      const move = (clientX, clientY) => c.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
-      for (let dx = -160; dx <= 160; dx += 4) for (let dy = -110; dy <= 110; dy += 4) {
-        move(box.x + 1, box.y + 1); move(box.x + box.width / 2 + dx, box.y + (box.height - covered) / 2 + dy);
-        if (c.style.cursor === "pointer") hits.push(`${dx},${dy}`);
-      }
-      return hits;
-    }, covered);
-    // 표시의 가장자리는 1px 에도 갈리므로 사방이 다 표시인 안쪽만 견준다
-    const inner = (hits) => hits.filter((h) => { const [x, y] = h.split(",").map(Number); return [[x - 4, y], [x + 4, y], [x, y - 4], [x, y + 4]].every((n) => hits.includes(n.join(","))); });
-    const kept = (want, got) => want.filter((h) => got.includes(h)).length;
-=======
-    const clock = (speed) => page.evaluate((to) => window.clockSpeed(to), speed);
->>>>>>> refs/pipeline/main
     /** 처음부터 해서 바꾸기 바로 전과 다 멈춘 뒤의 표시 자리를 돌려준다 */
     const run = async (speed) => {
       await page.setViewportSize(size);
@@ -333,7 +310,6 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   };
   const turns = [[[360, 640]], [[640, 360]], [[360, 740]], [[390, 844]], [[360, 640], true], [[640, 360], true]];
 
-<<<<<<< HEAD
   // 주소로 바로 연 전체 보기는 장소와 여정 가운데 무엇이 먼저 와도 같은 자리에 멈춘다. 여정이 오면 목록이 왼쪽에 나타나 지도가 좁아진다
   const journey = /\/person\/[^/?]+\/journey(\?|$)/, tourData = /\/tour\/[^/?]+(\?|$)/;
   /** 지도 전체에서 표시가 있는 자리들(4px 간격)과 그 끝에서 지도 끝까지의 거리. 12px 간격으로 먼저 찾고 그 둘레만 촘촘히 본다 */
@@ -577,7 +553,6 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   }
   await closeAll();
 
-=======
   // 세운 폰에서 주소창이 접히거나 펴지면 창 높이만 바뀐다. 여정 목록의 높이도 따라 바뀌므로 지도도 그만큼 맞춰야 한다
   // 이집트는 위아래 30px 안에 다른 표시가 없어, 지도가 옛 높이를 기준으로 남으면(약 30px) 찾지 못한다
   const NAZARETH = 0, BETHLEHEM = 3, EGYPT = 6, TALL = { width: 390, height: 844 }, LOW = { width: 390, height: 700 };
@@ -639,7 +614,6 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     ok("지도의 높이가 소수인 세운 폰에서도 지도를 밀면 손을 따라 끝까지 움직인다", want.length > 3 && kept(want, uneven.dragged) === want.length, `높이가 정수일 때 ${want.length}곳 · 소수일 때 ${kept(want, uneven.dragged)}곳`);
   };
 
->>>>>>> refs/pipeline/main
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
   // 눕힌 폰은 여정 목록이 지도 왼쪽에 있어, 고른 장소와 안내 창이 지도 전체를 기준으로 한다
@@ -690,5 +664,6 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     await snap(`${shot}-end`, page);
   })]);
   // 한꺼번에 여는 화면이 더 늘면 느려져 기다리는 시간이 모자란다. 그래서 따로 돌린다
+  await closeAll();
   await Promise.all([heightChanges(), heightThenPick(), heightAfterDrag()]);
 });

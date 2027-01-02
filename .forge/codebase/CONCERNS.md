@@ -33,7 +33,7 @@ mapped: 2026-10-24
 | **ESLint 7 errors + 1 warning** | `scripts/check.sh`의 `npx --no-install eslint src` | **0건.** `frontend/src/sketches/SceneLabel.jsx` 분리·`frontend/src/useTourPlayback.js` 분리·`set-state-in-effect` 제거로 규칙 완화 없이 해소(`415374f`, task#253) |
 | **메인 번들 ≈639KB** | `frontend/dist/assets/` 실측(2026-08-26 빌드) | **`index-CEJ_CwE4.js` 273,366 B(gzip 69,662).** 투어 스케치는 한 청크(391 KB)에서 **투어별 9청크(29~78 KB)**로 재분할됐다(task#287, §Tech Debt 3) — `frontend/src/tourSketches.jsx`의 `TOUR_MODULES`가 투어 id별 `import()`를 들고 있고, `tourSketches-*.js`는 6,781 B 로더만 남았다 |
 | **Person 생몰 Ussher 드리프트 검증 위반 5건** | 라이브 `backend/scripts/validate_event_chronology.py`(Neo4j 접속) | **위반 0.** `data/date_corrections/events.json`·`persons.json` 교정 + ADR `260724-111632`로 ADR-0014 Person 조항 부분 개정. **단, "계(scale) 불일치" 자체는 미해소 — 아래 데이터 정합성 §1 참조** |
-| **모바일 지도 세계축소(아프리카) 프레이밍 버그** | 코드 확인 | `frontend/src/MapView.jsx:17-33` `clampPadding`(축별 패딩 합을 컨테이너의 60%로 클램프) + `:127` `map.once('style.load')` 처리 안의 `map.resize()`를 `setMapLoaded` **이전에** 호출해 프레이밍 effect보다 선행 |
+| **모바일 지도 세계축소(아프리카) 프레이밍 버그** | 코드 확인 | `frontend/src/MapView.jsx:17-33` `clampPadding`(축별 패딩 합을 컨테이너의 60%로 클램프) + `:145` `map.once('style.load')` 처리 안의 `map.resize()`를 `setMapLoaded` **이전에** 호출해 프레이밍 effect보다 선행 |
 | **신규 데이터 디렉터리 4종 미커밋** | `git status` | 전부 커밋됨(`87846fb`). `data/covenants/`·`data/messianic_prophecies/`·`data/topical_verses/`·`data/jesus_parables_miracles/` 모두 추적 중 |
 | **ERA_BANDS 3중 중복에 정합 게이트 없음** | 스크립트 실행 | `backend/scripts/validate_era_bands_consistency.py` 신설 — TimelineView↔stats.py 경계·이름·순서 + persons.py `_ERA_ORDER` 순서 + covenants.json `era` 유효성 검사, `scripts/check.sh` 배선. **단 커버리지 부분적 — 아래 데이터 정합성 §4** |
 | **비유·기적 지도↔연표 커버리지 무경고 누락 17건** | 스크립트 실행 + 코드 확인 | `backend/scripts/validate_pm_map_coverage.py`가 누락 17건을 `EXPECTED_UNMAPPABLE` 정본으로 고정(회귀·미해석 `placeId` 탐지). UI도 `frontend/src/MapView.jsx:336-342`에서 "위치 없는 비유 N건은 연표에서" 안내 |
@@ -389,13 +389,7 @@ mapped: 2026-10-24
 
 **심각도: 중간 · 시급도: 중간**
 
-<<<<<<< HEAD
-`frontend/src/MapView.jsx`의 `resize()` 호출은 두 곳뿐이다 — `:127`(`map.once('style.load')` 처리 안 1회)과 `:282-284`(`isVisible`/`mapLoaded` 전환 시). **`window` resize 리스너도 `ResizeObserver`도 없다.** 같은 프로젝트의 `frontend/src/FamilyTree.jsx:292`·`WordDistributionView.jsx:65`·`RelianceView.jsx:156`은 `ResizeObserver`를 쓴다 — MapView만 예외.
-
-`frontend/src/ExploreStage.jsx:135`(주석이 "MapView는 언마운트하지 않고 display:none(항상 마운트 규약 유지)"으로 명시)이 MapView를 계속 마운트해 두므로, **브라우저 리사이즈·기기 회전·모바일 URL바 접힘** 시 캔버스가 낡은 크기로 남는다. 게다가 프레이밍 패딩을 만드는 `isMobile`/`sheet` 값은 `window.innerWidth`/`innerHeight` 스냅샷(`MapView.jsx:146-147`·`:215-216`·`:257`)이라 회전 후에도 재계산되지 않는다.
-=======
 창 크기는 두 갈래로 따라간다 — 캔버스 크기는 `MapView`의 `ResizeObserver`(maplibre의 `trackResize`는 껐다)가, 여정 목록이 덮는 높이는 `MapView`의 window `resize` 리스너가 맞춘다. 다만 전체 맞춤의 여백과 `isMobile`/`sheet` 값은 계산하는 때의 `window.innerWidth`/`innerHeight` 스냅샷이라, 창이 바뀌었다고 다시 계산되지는 않는다.
->>>>>>> refs/pipeline/main
 
 카메라 effect가 5개(`:104`·`:200`·`:227`·`:240`·`:275`)로 흩어져 `mapLoaded` + 겹치는 deps를 공유한다. `:207` 주석이 인물 모드/투어 모드 프레이밍이 서로 카메라를 다툴 수 있어 수동 배제했음을 명시한다. `:259-261`은 `easeTo`에 `offset: undefined`를 넘기면 `Point.convert`가 던져 **React 루트가 통째로 언마운트되던** 크래시를 조건부 스프레드로 우회했음을 기록한다.
 
