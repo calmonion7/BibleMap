@@ -4,7 +4,7 @@ import { EMPTY_GEOJSON } from './mapLayers'
 
 // MapView 사건 링/스파이더 애니메이션 컨트롤러 — 공유 가변 상태(animFrame/spiderState/expandedPlace 등)를
 // 클로저에 캡슐화. 4개 함수 + destroy() 반환. expandedPlace는 호출 측 ref와 공유(registerEventHandlers 재클릭 판단).
-export function createRingController(map, { expandedPlaceRef, expandingIdRef, setError }) {
+export function createRingController(map, { expandedPlaceRef, expandingIdRef, closedRef, setError }) {
   let animFrame = null
   let expandAbortCtrl = null
   const expandedPlace = expandedPlaceRef // 컴포넌트 ref와 공유 — selection effect가 펼침 상태를 읽는다
@@ -130,7 +130,8 @@ export function createRingController(map, { expandedPlaceRef, expandingIdRef, se
 
     const targets = ringPositions(placeLng, placeLat, events.length, R)
     const anchors = ringLabels(placeLat, events.length)
-    expandedPlace.current = { id: placeId, lng: placeLng, lat: placeLat, events, targets, anchors }
+    // 응답을 기다리는 동안 창을 닫았으면 펼치기만 하고 어느 장소인지는 적지 않는다(닫을 때 잊는 것과 같다)
+    expandedPlace.current = { id: closedRef.current ? null : placeId, lng: placeLng, lat: placeLat, events, targets, anchors }
 
     if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null }
     const start = performance.now()

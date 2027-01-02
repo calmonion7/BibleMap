@@ -19,7 +19,7 @@ const make = () => {
   const ref = { current: { stale: true } }
   const expandingIdRef = { current: 'stale' }
   const errors = []
-  const ctl = createRingController(explodingMap, { expandedPlaceRef: ref, expandingIdRef, setError: (v) => errors.push(v) })
+  const ctl = createRingController(explodingMap, { expandedPlaceRef: ref, expandingIdRef, closedRef: { current: false }, setError: (v) => errors.push(v) })
   return { ctl, ref, expandingIdRef, errors }
 }
 
