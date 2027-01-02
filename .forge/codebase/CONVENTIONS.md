@@ -93,7 +93,7 @@ BibleMap의 코드 스타일·규약 정본. 라우팅/데이터 흐름의 **구
 ## 3. 에러 처리
 
 - **백엔드**: 알 수 없는 리소스 id만 `raise HTTPException(status_code=404, detail="...")`(`backend/app/routes/books.py`의 unknown book, `nodes.py`의 Node not found, `words.py`의 unknown book). 그 밖의 파일/파싱 실패는 예외를 올리지 않고 §1.1의 로깅 + 빈 값/빈 목록 폴백으로 흡수한다 — **오버레이 결손이나 JSON 파싱 실패가 500으로 전파되지 않는 것이 원칙**. 대표 패턴은 `backend/app/routes/nodes.py`의 `except Exception as e: logger.warning(...); clean_props["traits"] = []`.
-  - **여러 소스를 합치는 엔드포인트는 "전부 비어야 404"** — `backend/app/routes/places.py`의 `GET /place/{place_id}`(task#270)는 컨텍스트·좌표·인물·사건 네 소스를 모으고, 그중 하나라도 있으면 200(빈 필드는 그대로 폴백), 넷 다 비어야 404. 지도 마커 등 어디서 들어와도 화면이 열리게 하기 위한 완화다.
+  - **여러 소스를 합치는 엔드포인트는 "전부 비어야 404"** — `backend/app/routes/places.py`의 `GET /place/{place_id}`(task#270)는 파일의 컨텍스트·좌표·인물·사건 네 소스와 그래프의 `Place` 노드를 모으고, 그중 하나라도 있으면 200(빈 필드는 그대로 폴백), 넷 다 비고 그래프에도 없어야 404. 지도 마커 등 어디서 들어와도 화면이 열리게 하기 위한 완화다.
 - **프론트**: fetch 에러는 §1.2의 `console.warn` + 폴백 state로 흡수한다. `AbortError`는 에러가 아니므로 경고·폴백 모두에서 제외. `frontend/src/api.js`의 `apiGet`이 비-OK 응답을 `Error(String(res.status))`(+`err.status`)로 reject하는 단일 지점이다.
 - 사용자에게 실패를 알려야 하는 화면은 **전용 불리언 state(`failed`)** 를 두고 인라인 안내를 렌더한다 — 공용 배너 컴포넌트는 없다. 실측: `RelianceView.jsx`·`WordDistributionView.jsx`·`StatsView.jsx`·`TopicalVersesView.jsx`·`ChapterReader.jsx`·`PlaceView.jsx`. `MapView.jsx`는 `error`/`noLocation` 두 불리언을 분리해 지도 위 배너로 각각 렌더한다.
 - 조용히 사라지면 곤란한 부트스트랩 fetch는 **유한 지수 재시도**를 붙인다 — `useStageNavigation.js`의 `/persons/curated` 로더(1s→2s→4s, 3회 후 `console.warn`).
@@ -115,7 +115,7 @@ BibleMap의 코드 스타일·규약 정본. 라우팅/데이터 흐름의 **구
 
 ### 4.2 캐시 두 겹 — `lru_cache` + `Cache-Control`
 
-- 사용자 입력이 없는 전역 집계는 라우트 안에서 `@functools.lru_cache(maxsize=1)` 헬퍼로 1회 계산한다(`events.py`·`books.py`·`persons.py`·`reliance.py`·`stats.py`·`tours.py`·`family.py`·`timeline.py`의 `_canon_payload()`). id별 결과는 `maxsize=256`/`2048`/`66` 등 상한을 둔다(`persons.py:221`·`books.py:53`·`books.py:105`·`places.py:21`·`places.py`의 `_place_events()`·`verse_search.py`의 `search_verses()`, 모두 `maxsize=256`).
+- 사용자 입력이 없는 전역 집계는 라우트 안에서 `@functools.lru_cache(maxsize=1)` 헬퍼로 1회 계산한다(`events.py`·`books.py`·`persons.py`·`reliance.py`·`stats.py`·`tours.py`·`family.py`·`timeline.py`의 `_canon_payload()`). id별 결과는 `maxsize=256`/`2048`/`66` 등 상한을 둔다(`persons.py:221`·`books.py:53`·`books.py:105`·`places.py:22`·`places.py`의 `_place_events()`·`verse_search.py`의 `search_verses()`, 모두 `maxsize=256`).
 - 응답은 `JSONResponse(content=..., headers={"Cache-Control": ...})`로 감싼다. **현행 값은 두 가지뿐이다**(커밋 `fbd547d` 실측 28건): `max-age=300` 27건과 `no-store` 1건(`books.py`의 `/books-overview`). 예전에 `books.py`의 장/인용/본문·`reliance.py`·`verses.py`가 쓰던 `public, max-age=3600`은 task#285에서 전부 `max-age=300`으로 내려갔다 — 긴 `max-age`가 ETag 없이 붙으면 이 프로젝트의 표준 데이터수정 경로(`data/` 편집 + `docker compose restart api`)로 고친 내용이 재방문 브라우저에 최대 1시간 반영되지 않고, 프론트 캐시버스터(`api.js`의 `?v=<BUILD_ID>`)는 빌드타임 리터럴이라 그 경로를 원리적으로 못 덮는다.
 - **상한 300초는 게이트가 강제한다** — `backend/scripts/validate_api_cache_headers.py`가 `backend/app/routes/*.py`의 `Cache-Control` 리터럴을 스캔해 `max-age > 300`이면 배포를 막는다(불변식은 "지금 6곳"이 아니라 경계). `no-store`는 수명 미선언이라 통과. 상한을 올리려면 먼저 조건부 GET(ETag/Last-Modified)을 붙여야 한다(스크립트 docstring이 그 조건을 명시). 정적 자산의 1년 immutable은 이 검사 대상이 아니다(`nginx/nginx.conf` 소관, 콘텐츠 해시가 무효화를 담당).
 - **결과**: `data/` JSON을 고쳐도 `docker compose restart api` 전까지 반영되지 않는다(`TESTING.md`의 footgun 절). 프론트는 `api.js`가 모든 요청에 `?v=<BUILD_ID>`를 붙여 브라우저 측 캐시만 배포마다 무효화한다.

@@ -423,3 +423,10 @@ h2 {
 .pressable:active {
   transform: scale(0.97);
 }
+
+/* 머리글 표제 — 360px 보다 좁으면 리본과 단추에 자리를 내주고 나침반 표시만 남긴다 */
+@media (max-width: 359px) {
+  .spine-wordmark {
+    display: none;
+  }
+}
