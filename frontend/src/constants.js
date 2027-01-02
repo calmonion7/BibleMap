@@ -5,3 +5,4 @@ export const JOURNEY_SHEET_VH = 42 // dvh — 모바일 탐험 하단 여정 리
 export const SHORT_SCREEN_MIN_WIDTH = 560 // px
 export const SHORT_SCREEN_MAX_HEIGHT = 500 // px
 export const SHORT_SCREEN_QUERY = `(min-width: ${SHORT_SCREEN_MIN_WIDTH}px) and (max-height: ${SHORT_SCREEN_MAX_HEIGHT}px)`
+export const SHORT_PLAYBACK_VH = 52 // dvh — 낮은 화면의 투어 재생 카드 높이. 카드 높이와 MapView 지도 padding의 단일 출처(둘이 어긋나면 지금 장소가 카드 뒤로 숨는다).
