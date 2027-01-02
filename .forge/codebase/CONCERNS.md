@@ -389,7 +389,7 @@ mapped: 2026-10-24
 
 **심각도: 중간 · 시급도: 중간**
 
-창 크기는 두 갈래로 따라간다 — 캔버스 크기는 `MapView`의 `ResizeObserver`(maplibre의 `trackResize`는 껐다)가, 여정 목록이 덮는 높이는 `MapView`의 window `resize` 리스너가 맞춘다. 다만 전체 맞춤의 여백과 `isMobile`/`sheet` 값은 실제로 맞추는 때(지도가 숨은 동안 온 맞춤은 지도가 보이게 된 때)의 `window.innerWidth`/`innerHeight` 스냅샷이라, 창이 바뀌었다고 다시 계산되지는 않는다.
+창 크기는 두 갈래로 따라간다 — 캔버스 크기는 `MapView`의 `ResizeObserver`(maplibre의 `trackResize`는 껐다)가, 여정 목록이나 재생 카드가 덮는 높이는 `MapView`의 window `resize` 리스너가 맞춘다. 다만 전체 맞춤의 여백과 `isMobile`/`sheet` 값은 실제로 맞추는 때(지도가 숨은 동안 온 맞춤은 지도가 보이게 된 때)의 `window.innerWidth`/`innerHeight` 스냅샷이라, 창이 바뀌었다고 다시 계산되지는 않는다.
 
 카메라 effect가 5개(`:104`·`:200`·`:227`·`:240`·`:275`)로 흩어져 `mapLoaded` + 겹치는 deps를 공유한다. `:207` 주석이 인물 모드/투어 모드 프레이밍이 서로 카메라를 다툴 수 있어 수동 배제했음을 명시한다. `:259-261`은 `easeTo`에 `offset: undefined`를 넘기면 `Point.convert`가 던져 **React 루트가 통째로 언마운트되던** 크래시를 조건부 스프레드로 우회했음을 기록한다.
 

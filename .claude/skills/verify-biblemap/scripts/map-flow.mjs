@@ -1,4 +1,4 @@
-// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기.
+// 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰, 눕힌 폰의 투어 재생, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기.
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
 import { drive, walkJourney } from "./lib.mjs";
 
@@ -275,6 +275,31 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     await snap(`9-playing-turned-${width}x${height}${quick ? "-quick" : ""}`, page);
   };
   const turns = [[[360, 640]], [[640, 360]], [[360, 740]], [[390, 844]], [[360, 640], true], [[640, 360], true]];
+
+  // 재생하는 동안 눕힌 폰은 해설 카드(화면 높이의 52%)가 지도 아래쪽을 덮는다. 지금 장소는 카드 위에 남은 지도의 가운데에 있어야 한다
+  // 언약의 4세대의 첫 두 장소(우르, 하란)는 서로 멀고 둘레에 다른 표시가 없어, 지도가 다른 높이를 기준으로 하면(640×360 에서 약 18px) 찾지 못한다
+  // turnAfter 를 주면 세운 폰에서 재생하고 그만큼(ms) 뒤에 돌린다. 80 이면 첫 장소로 가는 도중이다
+  const playsLying = async ([width, height], turnAfter) => {
+    const turned = turnAfter != null, covered = height * 0.52;
+    const where = `폰 ${width}×${height}${turned ? `(세워서 재생${turnAfter < 400 ? "을 누르자마자" : "하다가"} 돌림)` : ""}`, shot = `9-playing-lying-${width}${turned ? `-${turnAfter}` : ""}`;
+    const page = await open("#/tour/patriarchs-covenant", { phone: true });
+    if (!turned) { await page.setViewportSize({ width, height }); await page.reload(); }
+    await page.getByRole("button", { name: "투어 재생" }).waitFor();
+    await page.waitForTimeout(2000); // 지도가 뜨고 첫 맞춤이 멈출 때까지
+    await play(page);
+    if (turned) { await page.waitForTimeout(turnAfter); await page.setViewportSize({ width, height }); }
+    await press(page, "일시정지");
+    ok(`${where}: 재생하는 동안 지금 장소가 카드 위에 남은 지도의 가운데에 있다`, (await stopAtCenter(page, covered)).found);
+    const first = inner(await look(page)); // 가운데 둘레에는 지금 장소뿐이라 지도 전체의 표시로 견준다
+    await snap(shot, page);
+    await press(page, "다음 정차지");
+    await page.getByText(/^2\/\d+$/).waitFor();
+    ok(`${where}: 다음 정차지로 넘겨도 그 장소가 카드 위에 남은 지도의 가운데에 있다`, (await stopAtCenter(page, covered)).found);
+    const second = await look(page);
+    ok(`${where}: 다음 정차지로 넘기면 지도가 다른 곳으로 간다`, first.length > 3 && kept(first, second) < first.length, `앞 장소에서 ${first.length}곳 · 그대로인 ${kept(first, second)}곳`);
+    await snap(`${shot}-next`, page);
+  };
+  const lying = [[[640, 360]], [[844, 390]], [[844, 390], 1000], [[844, 390], 80]];
 
   // 세운 폰에서 주소창이 접히거나 펴지면 창 높이만 바뀐다. 여정 목록의 높이도 따라 바뀌므로 지도도 그만큼 맞춰야 한다
   // 이집트는 위아래 30px 안에 다른 표시가 없어, 지도가 옛 높이를 기준으로 남으면(약 30px) 찾지 못한다
@@ -655,6 +680,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   })]);
   // 한꺼번에 여는 화면이 더 늘면 느려져 기다리는 시간이 모자란다. 그래서 따로 돌린다
   await Promise.all([heightChanges(), heightThenPick(), heightAfterDrag()]);
+  await Promise.all(lying.map((l) => playsLying(...l)));
   await hiddenFirst(true);
   await hiddenFirst(false);
   await pickedThenAway(true);

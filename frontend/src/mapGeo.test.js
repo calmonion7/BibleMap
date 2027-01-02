@@ -318,20 +318,26 @@ describe('isShortScreen — 폭 560px 이상이고 높이 500px 이하인 낮은
   })
 })
 
-describe('journeySheetHeight — 여정 목록이 지도 아래를 덮는 높이', () => {
+describe('journeySheetHeight — 여정 목록이나 재생 카드가 지도 아래를 덮는 높이', () => {
   it('세운 폰은 화면 높이의 42%', () => {
     expect(journeySheetHeight(360, 640)).toBe(269)
     expect(journeySheetHeight(390, 844)).toBe(354)
     expect(journeySheetHeight(360, 300)).toBe(126) // 낮아도 좁으면 목록은 아래에 있다
   })
 
-  it('눕힌 폰은 목록이 왼쪽이라 0, 재생 중에는 지금처럼 42%', () => {
-    expect(journeySheetHeight(640, 360)).toBe(0)
-    expect(journeySheetHeight(640, 360, true)).toBe(151)
+  it('세운 폰은 재생 중에도 42%', () => {
+    expect(journeySheetHeight(360, 640, true)).toBe(269)
   })
 
-  it('폭이 모바일 기준을 넘으면 0', () => {
+  it('눕힌 폰은 목록이 왼쪽이라 0, 재생 중에는 폭과 상관없이 재생 카드 높이 52%', () => {
+    expect(journeySheetHeight(640, 360)).toBe(0)
     expect(journeySheetHeight(844, 390)).toBe(0)
+    expect(journeySheetHeight(640, 360, true)).toBe(187)
+    expect(journeySheetHeight(844, 390, true)).toBe(203)
+  })
+
+  it('보통 컴퓨터는 재생 중에도 0', () => {
     expect(journeySheetHeight(1280, 820)).toBe(0)
+    expect(journeySheetHeight(1280, 820, true)).toBe(0)
   })
 })

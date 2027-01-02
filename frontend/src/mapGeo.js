@@ -1,5 +1,5 @@
 import maplibregl from 'maplibre-gl'
-import { MOBILE_BREAKPOINT, JOURNEY_SHEET_VH, SHORT_SCREEN_MIN_WIDTH, SHORT_SCREEN_MAX_HEIGHT } from './constants'
+import { MOBILE_BREAKPOINT, JOURNEY_SHEET_VH, SHORT_PLAYBACK_VH, SHORT_SCREEN_MIN_WIDTH, SHORT_SCREEN_MAX_HEIGHT } from './constants'
 
 // 인물/집단 프레이밍용 — 원거리 outlier 장소(예: 모세-홍해)를 fitBounds 범위에서 제외한 core bounds.
 // median 중심에서의 거리 중앙값×K(튜닝값)를 임계로 — 밀집 클러스터(medD≈0)는 제외 0 → null 반환(호출 측이 전체 bounds 폴백).
@@ -240,9 +240,11 @@ export function isShortScreen(width, height) {
   return width >= SHORT_SCREEN_MIN_WIDTH && height <= SHORT_SCREEN_MAX_HEIGHT
 }
 
-// 여정 목록이 지도 아래를 덮는 높이(px). 컴퓨터 폭과 낮은 화면은 목록이 왼쪽이라 0이고, 재생 중에는 낮은 화면도 덮는 것으로 본다.
+// 여정 목록이나 재생 카드가 지도 아래를 덮는 높이(px). 컴퓨터 폭과 낮은 화면은 목록이 왼쪽이라 0이다.
+// 재생 중에는 낮은 화면만 다르다 — 768px를 넘는 눕힌 폰도 재생 카드가 덮으므로 폭보다 먼저 본다.
 export function journeySheetHeight(width, height, playing = false) {
-  if (width > MOBILE_BREAKPOINT || (isShortScreen(width, height) && !playing)) return 0
+  if (playing && isShortScreen(width, height)) return Math.round(height * SHORT_PLAYBACK_VH / 100)
+  if (width > MOBILE_BREAKPOINT || isShortScreen(width, height)) return 0
   return Math.round(height * JOURNEY_SHEET_VH / 100)
 }
 
