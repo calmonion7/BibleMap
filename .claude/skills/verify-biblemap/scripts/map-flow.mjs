@@ -152,7 +152,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   await snap("9-phone-turned");
   ok("폰을 돌리고 재생해도 지도가 새로 만들어지지 않는다", (await canvas.getAttribute("data-first")) === "yes");
 
-  // 눕힌 폰은 지도 폭이 좁다. 지도 위의 두 단추가 서로 덮지 않는다
+  // 폰은 눕히든 세우든 지도 폭이 좁다. 지도 위의 두 단추가 서로 덮지 않는다
   const buttonsApart = async ([width, height]) => {
     const page = await open("#/tour/gospel-of-jesus", { phone: true });
     await page.setViewportSize({ width, height });
@@ -607,7 +607,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
   // 눕힌 폰은 여정 목록이 지도 왼쪽에 있어, 고른 장소와 안내 창이 지도 전체를 기준으로 한다
-  await Promise.all([buttonsApart([568, 320]), buttonsApart([640, 360]), wholeViewTurns(), ...moves.map((m) => whileMoving(...m)), ...turns.map((t) => turnsWhilePlaying(...t)), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
+  await Promise.all([...[[320, 568], [360, 640], [390, 844], [568, 320], [640, 360]].map(buttonsApart), wholeViewTurns(), ...moves.map((m) => whileMoving(...m)), ...turns.map((t) => turnsWhilePlaying(...t)), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
     const landscape = width > height;
     const where = `폰 ${width}×${height}${reduced ? ` ${reduced}` : ""}`, shot = `10-phone-overlap-${width}${reduced ? "-reduced" : ""}`;
     const page = await open("#/person/jesus", { phone: true });

@@ -191,10 +191,10 @@ export default function ExploreStage({
               shortPhone={isMobile && shortScreen}
             />
             {/* ▶ 투어 재생 — 투어 모드 지도 상단 진입점(task#223). 재생 중엔 카드가 컨트롤 담당.
-                눕힌 폰은 왼쪽 목록 때문에 지도가 좁아, 가운데에 두면 왼쪽 위의 비유·기적 단추를 덮는다 — 오른쪽 위에 둔다. */}
+                폰은 지도가 좁아, 가운데에 두면 왼쪽 위의 비유·기적 단추를 덮는다 — 오른쪽 위에 둔다. */}
             {exploreTourId != null && !playback.active && journeyStops && journeyStops.length > 0 && (
               <button className="pressable" onClick={playback.start} style={{
-                position: 'absolute', top: 12, ...(isMobile && shortScreen ? { right: 12 } : { left: '50%', transform: 'translateX(-50%)' }), zIndex: 4,
+                position: 'absolute', top: 12, ...(isMobile ? { right: 12 } : { left: '50%', transform: 'translateX(-50%)' }), zIndex: 4,
                 display: 'flex', alignItems: 'center', gap: 6, padding: '9px 18px', borderRadius: 999,
                 background: TYPE_COLOR.Book, color: '#fff', border: 'none', cursor: 'pointer',
                 fontSize: 13, fontWeight: 700, font: 'inherit', boxShadow: 'var(--shadow-2)',
