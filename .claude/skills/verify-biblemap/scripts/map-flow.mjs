@@ -1,6 +1,6 @@
 // 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 신약 인물의 비유·기적과 겹친 표시, 폰, 눕힌 폰의 투어 재생, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기.
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
-import { drive, walkJourney } from "./lib.mjs";
+import { drive, inTurn, walkJourney } from "./lib.mjs";
 
 /** 고른 장소의 표시가 보이는 지도 가운데에 멈춰 있는지 본다. sheet 는 지도 아래쪽을 덮은 것의 높이로, 고른 장소는 그 절반만큼 위에 온다 */
 async function stopAtCenter(page, sheet = 0) {
@@ -80,6 +80,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   await snap("6-family");
 
   // 느린 연결: 인물의 장소 응답을 잡아 두었다가, 목록에서 장소를 고른 뒤에 보낸다
+  await page.context().close();
   page = await open("#/", { worker: false });
   let release;
   const held = new Promise((r) => { release = r; }), places = /\/node\/[^/?]+\/places(\?|$)/;
@@ -95,6 +96,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   ok("장소 응답이 늦게 와도 고른 장소가 그대로 가운데에 있다", true);
   await snap("7-late-places");
 
+  await page.context().close();
   page = await open("#/person/jesus");
   await page.getByText("예수의 여정", { exact: true }).waitFor();
   await page.getByRole("button", { name: "비유·기적" }).click();
@@ -107,12 +109,14 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   await page.locator('[data-place-view="authored-place-capernaum"]').waitFor();
   ok("비유·기적 안내 창의 「이 장소 보기」를 누르면 그 장소가 열린다", true);
 
+  await page.context().close();
   page = await open("#/person/paul", { phone: true });
   await page.getByText("바울의 여정", { exact: true }).waitFor();
   ok("폰에서 여정 목록이 지도 아래에 나온다", (await page.locator("canvas.maplibregl-canvas").isVisible()) && (await page.locator("[data-open-place]").count()) > 5);
   await snap("9-phone");
 
   // 폰을 돌리면 여정 목록은 지도 왼쪽(눕힘)과 아래(세움)를 오가고, 재생 중에는 없다. 그동안 지도는 새로 만들어지지 않는다
+  await page.context().close();
   page = await open("#/tour/gospel-of-jesus", { phone: true });
   const lists = page.getByText(/^사건 \d+개 · 📖/), canvas = page.locator("canvas.maplibregl-canvas");
   await lists.waitFor();
@@ -151,6 +155,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   }
   await snap("9-phone-turned");
   ok("폰을 돌리고 재생해도 지도가 새로 만들어지지 않는다", (await canvas.getAttribute("data-first")) === "yes");
+  await page.context().close();
 
   // 폰은 눕히든 세우든 지도 폭이 좁다. 지도 위의 두 단추가 서로 덮지 않는다
   const buttonsApart = async ([width, height]) => {
@@ -395,7 +400,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
   const hiddenFirst = async (phone) => {
     const where = phone ? "세운 폰" : "컴퓨터", shot = `11-hidden-${phone ? "phone" : "wide"}`;
     const direct = async (hash) => inner(await placed(await open(hash, { phone })));
-    const david = direct("#/person/david");
+    const david = inTurn(() => direct("#/person/david")); // 여러 일이 기다리므로 먼저 시작한다
     /** 인물 목록에서 다윗을 골라 소개를 연다 */
     const intro = async (options) => {
       const page = await open("#/", { phone, ...options?.open });
@@ -481,7 +486,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       };
       await Promise.all([viewed(), playedThere()]);
     };
-    await Promise.all([afterIntro(), straight(), lateAnswer(), failedAnswer(), tours()]);
+    await Promise.all([david, ...[afterIntro, straight, lateAnswer, failedAnswer, tours].map(inTurn)]);
   };
 
   // 여정에서 고른 장소는 다른 탭이나 화면에 갔다가 돌아와도 보이는 지도의 가운데에 있다. 숨은 지도는 작아지므로(400×300), 움직이는 도중에 숨거나 보이게 되면 가운데가 어긋난다
@@ -512,8 +517,8 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       ok(`${where}: 고른 ${name}이 보이는 지도의 가운데에 있다`, hits.includes("0,0"));
       return hits;
     };
-    const bethlehem = opened().then(({ page }) => stayed(page, BETHLEHEM, "베들레헴"));
-    const ziklag = open("#/person/david", { phone }).then(async (page) => { await placed(page); return stayed(page, ZIKLAG, "시글락"); });
+    const bethlehem = inTurn(async () => stayed((await opened()).page, BETHLEHEM, "베들레헴"));
+    const ziklag = inTurn(async () => { const page = await open("#/person/david", { phone }); await placed(page); return stayed(page, ZIKLAG, "시글락"); });
     const still = async (what, page, want = bethlehem) => same(`${where}: ${what} 고른 장소가 그대로 가운데에 있다`, await want, await settled(page));
     const onTheWay = async (what, page) => { const now = await look(page), want = await bethlehem; ok(`${where}: ${what} 때 지도는 고른 장소에 있지 않다`, kept(want, now) < want.length, `견줄 곳 ${want.length} · 같은 곳 ${kept(want, now)}`); };
 
@@ -625,14 +630,16 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
       const back = await lateJourney(async () => { await page.goBack(); await page.waitForURL(/#\/person\/david\/relations$/); await page.waitForTimeout(1000); await press(page, "여정"); });
       same(`${where}: 장소를 고른 채 앞 인물의 관계로 뒤로 가 여정을 열면, 여정이 장소보다 늦게 와도 그 인물의 여정에 맞는다`, david, back);
     };
-    await Promise.all([comeBack(0), comeBack(2000), leaveMoving(), leavePlaying(), leavePlaying("동방박사의 경배"), lateAnswer(true), lateAnswer(false)]);
-    await Promise.all([peekTour(), peekPerson({}), peekPerson({ remade: true }), peekPerson({ late: true }), otherPerson()]);
+    await Promise.all([bethlehem, ziklag, ...[
+      () => comeBack(0), () => comeBack(2000), leaveMoving, () => leavePlaying(), () => leavePlaying("동방박사의 경배"), () => lateAnswer(true), () => lateAnswer(false),
+      peekTour, () => peekPerson({}), () => peekPerson({ remade: true }), () => peekPerson({ late: true }), otherPerson,
+    ].map(inTurn)]);
   };
 
   // 폰: 안내 창이 여정 목록 뒤로 들어가거나 지도 밖으로 나가지 않고, 긴 글은 창 안에서 끝까지 밀린다
   // 모션을 줄인 폰은 지도가 누른 그 자리에서 바로 옮겨지므로 따로 본다
   // 눕힌 폰은 여정 목록이 지도 왼쪽에 있어, 고른 장소와 안내 창이 지도 전체를 기준으로 한다
-  await Promise.all([...[[320, 568], [360, 640], [390, 844], [568, 320], [640, 360]].map(buttonsApart), wholeViewTurns(), ...moves.map((m) => whileMoving(...m)), ...turns.map((t) => turnsWhilePlaying(...t)), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(async ([width, height, reduced]) => {
+  await Promise.all([...[[320, 568], [360, 640], [390, 844], [568, 320], [640, 360]].map((size) => () => buttonsApart(size)), wholeViewTurns, ...moves.map((m) => () => whileMoving(...m)), ...turns.map((t) => () => turnsWhilePlaying(...t)), ...[[360, 640], [390, 844], [360, 640, "모션 줄임"], [640, 360], [640, 360, "모션 줄임"], [844, 390]].map(([width, height, reduced]) => async () => {
     const landscape = width > height;
     const where = `폰 ${width}×${height}${reduced ? ` ${reduced}` : ""}`, shot = `10-phone-overlap-${width}${reduced ? "-reduced" : ""}`;
     const page = await open("#/person/jesus", { phone: true });
@@ -677,10 +684,7 @@ await drive("map-flow", "http://localhost:4380", async ({ open, ok, snap }) => {
     });
     ok(`${where}: 글을 끝까지 밀어도 창의 이름·장소·닫기가 가리지 않는다`, shown.hidden.length === 0 && Math.abs(shown.left) <= 1, `가린 것: ${shown.hidden.join(" / ")} · 남은 글 ${shown.left}px`);
     await snap(`${shot}-end`, page);
-  })]);
-  // 한꺼번에 여는 화면이 더 늘면 느려져 기다리는 시간이 모자란다. 그래서 따로 돌린다
-  await Promise.all([heightChanges(), heightThenPick(), heightAfterDrag()]);
-  await Promise.all(lying.map((l) => playsLying(...l)));
+  }), heightChanges, heightThenPick, heightAfterDrag, ...lying.map((l) => () => playsLying(...l))].map(inTurn));
   await hiddenFirst(true);
   await hiddenFirst(false);
   await pickedThenAway(true);

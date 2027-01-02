@@ -1,4 +1,5 @@
-// 구동 스크립트가 함께 쓰는 것: 인자, 바깥 주소 대신하기, 단언, 캡처, 끝내기.
+// 구동 스크립트가 함께 쓰는 것: 인자, 바깥 주소 대신하기, 단언, 캡처, 끝내기, 여러 화면을 나눠 열기.
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -7,6 +8,18 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i
 // 지도 바탕 그림(ArcGIS)과 글꼴(protomaps)은 바깥에서 온다. 인터넷 없이도 같은 결과가 나오게 대신 준다. 그래서 바탕 그림은 확인하지 않고, 지도 위의 글자는 이 Mac 의 글꼴로 보인다
 const TILE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGM4ceLEfwAIDANYH/+28wAAAABJRU5ErkJggg==", "base64");
 const outside = (route) => (/\.pbf/.test(route.request().url()) ? route.fulfill({ contentType: "application/x-protobuf", body: Buffer.alloc(0) }) : /MapServer\/tile/.test(route.request().url()) ? route.fulfill({ contentType: "image/png", body: TILE }) : route.abort());
+
+// 한 브라우저에 지도를 많이 띄우면 컴퓨터가 바쁠 때 화면이 10초 넘게 멈춘다. 그사이 투어가 저절로 넘어가거나 클릭이 시간 초과되어, 앱이 맞아도 확인이 때에 따라 실패한다
+const AT_ONCE = 6, waiting = [], opened = new AsyncLocalStorage();
+let busy = 0;
+/** 여러 화면을 함께 볼 때, 일(함수)을 한 번에 AT_ONCE 개까지만 부른 차례대로 한다. 일이 끝나면 그 일이 연 화면을 닫고 다음 일을 한다. 일 안에서 다시 부르면 서로 기다리다 멈출 수 있으니 부르지 않는다 */
+export async function inTurn(work) {
+  if (busy < AT_ONCE) busy++; else await new Promise((go) => waiting.push(go));
+  const mine = [], result = await opened.run(mine, work);
+  await Promise.all(mine.map((ctx) => ctx.close()));
+  if (waiting.length) waiting.shift()(); else busy--;
+  return result;
+}
 
 /** 한 번의 구동. work 는 { BASE, open, ok, snap } 을 받는다. 하나라도 실패하면 1 로 끝난다 */
 export async function drive(name, fallbackBase, work) {
@@ -19,6 +32,7 @@ export async function drive(name, fallbackBase, work) {
   /** 새 방문자로 연다. 소개 영상은 꺼 둔다(intro: true 면 켠 채로). page.route 로 응답을 붙잡을 화면은 worker: false — 서비스 워커를 거친 요청은 page.route 에 잡히지 않는다 */
   const open = async (hash, { phone = false, intro = false, worker = true } = {}) => {
     const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 820 }, isMobile: phone, hasTouch: phone, locale: "ko-KR", serviceWorkers: worker ? "allow" : "block" });
+    opened.getStore()?.push(ctx);
     if (!intro) await ctx.addInitScript(() => location.protocol.startsWith("http") && localStorage.setItem("biblemap-intro", "off"));
     await ctx.route((u) => u.origin !== new URL(BASE).origin && /^https?:$/.test(u.protocol), outside);
     const page = last = await ctx.newPage();
