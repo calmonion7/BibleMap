@@ -789,6 +789,31 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     ok("지도의 높이가 소수인 세운 폰에서도 지도를 밀면 손을 따라 끝까지 움직인다", want.length > 3 && kept(want, uneven.dragged) === want.length, `높이가 정수일 때 ${want.length}곳 · 소수일 때 ${kept(want, uneven.dragged)}곳`);
   };
 
+  // 세운 폰은 여정이 와도 지도 크기가 그대로다. 여정을 기다리며 지도를 미는 도중에 와도 손을 따라 끝까지 움직인다
+  const journeyWhileDragging = async () => {
+    const [still, moving] = await Promise.all([false, true].map(async (during) => {
+      const page = await openInOrder("favicon.svg", [390, 844]), send = await hold(page, journey), arrived = page.waitForResponse(places);
+      await page.goto(`${BASE}/#/person/david`);
+      await arrived;
+      const whole = await settled(page);
+      // 누르고 있는 동안에는 표시를 재지 않는다. 재면서 보내는 mousemove 가 지도를 민다
+      const to = async (from, until) => { for (let d = from; d <= until; d += 10) { await page.mouse.move(200 - d, 260 + d / 2); await page.waitForTimeout(30); } };
+      await page.mouse.move(200, 260); await page.mouse.down();
+      await to(10, 40);
+      if (during) { await send(); await listed(page); }
+      await to(50, 100);
+      await page.waitForTimeout(300); // 손을 멈췄다가 떼어 지도가 미끄러지지 않게 한다
+      await page.mouse.up();
+      if (during) return { after: await settled(page) };
+      const dragged = await settled(page);
+      await send(); await listed(page);
+      return { whole, dragged, after: await settled(page) };
+    }));
+    const want = innerMarks(still.dragged), same = kept(want, still.whole.at);
+    ok("390×844 다윗: 여정을 기다리며 지도를 밀면 표시가 따라 움직인다", want.length > 3 && same < want.length / 2, `민 뒤 ${want.length}곳 · 밀기 전과 같은 ${same}곳`);
+    sameMarks("390×844 다윗: 지도를 미는 도중에 여정이 와도, 다 민 뒤에 온 것과", still.after, moving.after);
+  };
+
   /** 보이는 지도 전체에서 지금 표시가 있는 자리들. 성기게 훑고, 찾은 표시의 둘레만 4px 마다 잰다 */
   const look = (page) => page.locator("canvas.maplibregl-canvas").evaluate((c, covered) => {
     const box = c.getBoundingClientRect(), hits = new Set();
@@ -1109,7 +1134,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   })]);
   // 한꺼번에 여는 화면이 더 늘면 느려져 기다리는 시간이 모자란다. 그래서 따로 돌린다
   await closeAll();
-  await Promise.all([heightChanges(), heightThenPick(), heightAfterDrag()]);
+  await Promise.all([heightChanges(), heightThenPick(), heightAfterDrag(), journeyWhileDragging()]);
   for (const phone of [true, false]) { await closeAll(); await hiddenFirst(phone); }
   for (const phone of [true, false]) { await closeAll(); await pickedThenAway(phone); }
   await closeAll();

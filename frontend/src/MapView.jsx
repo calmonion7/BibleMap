@@ -353,7 +353,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (framing.goal) map.jumpTo(framing.goal)
       return
     }
-    map.resize() // 막 보이게 된 지도는 아직 숨어 있던 때의 크기(400×300)로 알고 있다
+    // 막 보이게 된 지도는 아직 숨어 있던 때의 크기(400×300)로 알고 있다. resize는 손으로 밀던 것을 끊으므로 그때만 부른다.
+    if (appeared) map.resize()
     frame(map, framing, { again: true, duration: appeared ? 0 : 600 })
   }, [listed, listBeside, isVisible])
 
