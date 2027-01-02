@@ -452,7 +452,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     sameMarks(`${where} 장소가 먼저 와 지도가 멈춘 뒤에 ${came} 와도`, after, still);
   };
   const zoomIn = async (page) => { await page.locator("canvas.maplibregl-canvas").press("Equal"); return settled(page); };
-  // 목록이 지도 폭을 바꾸지 않으면 여정이 늦게 와도 사용자가 확대한 지도를 건드리지 않는다. turn 은 여정을 기다리며 확대한 뒤에 돌릴 크기다
+  // 목록이 지도 옆에 새로 나타나지 않으면 여정이 늦게 와도 사용자가 확대한 지도를 건드리지 않는다. turn 은 여정을 기다리며 확대한 뒤에 돌릴 크기다
   const keepsZoom = async (size, turn) => {
     const page = await open("favicon.svg", { phone: true, worker: false });
     await page.setViewportSize({ width: size[0], height: size[1] });
@@ -498,6 +498,47 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
       return settled(page);
     }));
     sameMarks(`${size.join("×")} 셋에서 다니엘로: 숨은 지도에 장소가 먼저 와도`, plain, shown);
+  };
+  // 다른 탭에 가 있는 동안 지도는 숨어 크기를 모른다. 그동안 온 응답에 맞춘 것이 돌아온 뒤에 작게 남지 않고, 폭만 바뀐 것은 다시 맞출 까닭이 아니다
+  const leave = async (page) => { await page.getByRole("button", { name: "연표", exact: true }).click(); await page.locator("canvas.maplibregl-canvas").waitFor({ state: "hidden" }); };
+  const comeBack = async (page) => { await page.getByRole("button", { name: "여정", exact: true }).click(); await page.locator("canvas.maplibregl-canvas").waitFor(); };
+  const whileAway = async (size) => {
+    const [plain, late, intro] = await Promise.all([["", {}], ["", { first: places, later: journey, ready: async (page) => { await settled(page); await leave(page); } }], ["/intro", { first: places }]].map(async ([view, order], i) => {
+      const page = await openInOrder(`#/person/daniel${view}`, size, order);
+      await page.getByText("다니엘의 여정", { exact: true }).waitFor({ state: "attached" });
+      if (i > 0) await comeBack(page);
+      const marks = await settled(page);
+      if (i === 1) await snap(`11-away-${size[0]}`, page);
+      return marks;
+    }));
+    sameMarks(`${size.join("×")} 다니엘: 여정을 기다리며 연표에 가 있는 동안 여정이 와도, 돌아오면`, plain, late);
+    sameMarks(`${size.join("×")} 다니엘: 소개를 보는 동안 장소가 와도, 여정을 열면`, plain, intro);
+  };
+  const turnsWhileAway = async (size, turn) => {
+    const [stayed, back] = await Promise.all([false, true].map(async (away) => {
+      const page = await openInOrder("#/person/david", size);
+      await listed(page);
+      await settled(page);
+      for (let i = 0; i < 2; i++) await zoomIn(page); // 한 번만 키우면 세운 폰의 전체 보기와 배율이 거의 같다
+      if (away) await leave(page);
+      await page.setViewportSize({ width: turn[0], height: turn[1] });
+      if (away) await comeBack(page);
+      return settled(page);
+    }));
+    sameMarks(`${size.join("×")} 다윗: 확대하고 연표에 가 있는 동안 ${turn.join("×")} 로 바뀌어도, 돌아오면`, stayed, back);
+  };
+  const pickedWhileAway = async (size) => {
+    const [stayed, back] = await Promise.all([false, true].map(async (away) => {
+      const page = await openInOrder("favicon.svg", size), send = await hold(page, places);
+      await page.goto(`${BASE}/#/person/daniel`);
+      await listed(page);
+      await page.locator("[data-open-place]").first().locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+      if (away) await leave(page);
+      await send();
+      if (away) { await rest(page); await comeBack(page); }
+      return settled(page);
+    }));
+    sameMarks(`${size.join("×")} 다니엘: 장소를 고르고 연표에 가 있는 동안 장소 응답이 와도, 돌아오면`, stayed, back);
   };
   /** 다음에 여는 화면부터 그리기를 붙잡는다. 지도는 그리기 차례가 와야 뜨므로, 목록보다 늦게 뜬다. 목록이 나온 뒤 ms 가 지나면 푸는 함수를 돌려준다 */
   const holdFrames = async (page) => {
@@ -568,6 +609,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     () => sizes.flatMap((size) => backs.map((back) => backToPlace(size, back))),
     () => moves.map((m) => whileMoving(...m)),
     () => [fromHiddenMap([1280, 820]), fromHiddenMap([390, 844]), keepsZoom([390, 844]), keepsZoom([640, 360], [360, 640]), keepsZoomOnSwitch([1280, 820]), keepsZoomOnSwitch([390, 844], [844, 390])],
+    () => [...[...sizes, [390, 844]].map(whileAway), turnsWhileAway([1280, 820], [1100, 820]), turnsWhileAway([640, 360], [360, 640]), pickedWhileAway([1280, 820])],
   ]) {
     await closeAll();
     await Promise.all(batch());

@@ -73,9 +73,10 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   const expandPlaceRef = useRef(null)        // (placeId, lng, lat) => 링 fly-out
   const expandedPlaceRef = useRef(null)      // 현재 펼쳐진 장소 { id, lng, lat, events, targets }
   // stop = 고른 정차지의 카메라, goal = 지금 움직임이 닿을 카메라(easeTo 옵션). 멈춰 있거나 손으로 미는 중이면 null.
-  // fit = 장소 응답의 맞춤 { run, width: 맞춘 때의 지도 폭 }. 인물이든 투어든 이것이 있으면 카메라는 장소 응답의 것이다 —
-  // 여정이 와 목록 때문에 폭이 달라졌으면 여정 effect가 다시 부른다.
-  const framingRef = useRef({ stop: null, goal: null, fit: null })
+  // listed = 지금 여정에 정차지가 있는가.
+  // fit = 장소 응답의 맞춤 { run, hidden: 숨은 지도에서 맞췄는가, listed: 그때의 listed }. 인물이든 투어든 이것이 있으면
+  // 카메라는 장소 응답의 것이고, 다시 맞추는 것은 「다시 맞추는 effect」 한 곳에서만 한다.
+  const framingRef = useRef({ stop: null, goal: null, fit: null, listed: false })
   const [mapLoaded, setMapLoaded] = useState(false)
   const [error, setError] = useState(false)
   const [noLocation, setNoLocation] = useState(false) // 선택 노드의 /places가 빈 배열일 때 안내
@@ -157,7 +158,7 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       if (popupRef.current) { popupRef.current.remove(); popupRef.current = null }
       expandPlaceRef.current = null
       expandedPlaceRef.current = null
-      framingRef.current = { stop: null, goal: null, fit: null }
+      framingRef.current = { ...framingRef.current, stop: null, goal: null, fit: null } // listed는 지도가 아니라 여정의 것이라 남긴다
       mapRef.current = null
       setMapLoaded(false)
       sizes.disconnect()
@@ -172,7 +173,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
   // 창 높이만 바뀌면(주소창이 접히는 등) 목록의 자리는 그대로이고 덮는 높이만 바뀐다. 지도가 따라 튀지 않게 멈춘 뒤 한 번만
   // 알린다. 목표로 가는 중이면 기다리지 않는다 — 옛 높이를 기준으로 멈춘다. 손으로 미는 중이면 끊지 않고 뗄 때를 기다린다.
   const isPlayback = playbackIdx != null
-  const listShown = listBeside && journeyStops?.length > 0
+  const listed = journeyStops?.length > 0
+  const listShown = listBeside && listed
   useEffect(() => {
     if (!mapLoaded) return
     const map = mapRef.current
@@ -196,12 +198,6 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
       clearTimeout(timer)
     }
   }, [mapLoaded, isPlayback, listBeside, listShown, shortPhone])
-
-  // 여정을 기다리는 동안 폰을 돌려 바뀐 폭은 여정 때문이 아니다 — 새 폭으로 적어 두어, 여정이 와도 사용자가 확대한 배율이 남는다.
-  useEffect(() => {
-    const { fit } = framingRef.current
-    if (fit) fit.width = mapContainer.current.clientWidth
-  }, [isPlayback, listBeside, shortPhone])
 
   useEffect(() => {
     if (!mapLoaded) return
@@ -257,8 +253,9 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           ? (places.find((p) => p.id === selectedNode) || places.find((p) => p.isPrimary))
           : places.find((p) => p.isPrimary)
 
-        // 여정이 늦게 오면 다시 불린다(again). 그사이 폰을 돌릴 수 있어 화면 크기는 맞출 때마다 읽는다.
+        // 여정이 늦게 오거나 숨은 지도가 나타나면 다시 불린다(again). 그사이 폰을 돌릴 수 있어 화면 크기는 맞출 때마다 읽는다.
         const run = (again = false) => {
+          map.resize() // 막 나타난 지도는 아직 숨어 있던 때의 크기(400×300)로 알고 있다
           const { innerWidth, innerHeight } = window
           const isMobile = innerWidth <= MOBILE_BREAKPOINT
           const sheet = Math.round(innerHeight * (SHEET_VH / 100))
@@ -292,9 +289,10 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
           map.once('moveend', moveEndHandler)
           autoExpandTimer = setTimeout(expand, 700)
         }
-        framingRef.current.fit = { run, width: map.getContainer().clientWidth }
         // primary가 이미 펼쳐져 있으면(마커 클릭으로 현재 줌에서 펼친 경우) 지금은 카메라를 건드리지 않는다.
-        if (!primary || expandedPlaceRef.current?.id !== primary.id) run()
+        const expanded = primary && expandedPlaceRef.current?.id === primary.id
+        framingRef.current.fit = { run, hidden: !expanded && !map.getContainer().clientWidth, listed: framingRef.current.listed }
+        if (!expanded) run()
       })
       .catch((e) => {
         if (e?.name !== 'AbortError' && mapRef.current === map) { setError(true); setNoLocation(false) }
@@ -306,6 +304,22 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     }
   }, [personId, selectedNode, mapLoaded])
 
+  // 앞 여정에서 고른 정차지는 새 여정의 맞춤을 막지 않는다. 지금 고른 것은 뒤의 정차지 effect가 다시 적는다.
+  useEffect(() => { framingRef.current.stop = null }, [journeyStops])
+
+  // 다시 맞추는 effect — 장소 응답이 맞춘 뒤 지도 옆에 여정 목록이 나타나거나 없어졌을 때와, 숨은 지도에서 맞춘 것이 보이게 됐을 때.
+  // 지도 폭으로 짐작하지 않는다: 폭은 탭을 바꾸거나 폰을 돌려도 달라지고, 그때 맞추면 사용자가 확대한 배율이 풀린다.
+  // 지도가 숨어 있으면 적어 둔 것을 그대로 두고, 보이게 될 때 다시 본다.
+  useEffect(() => {
+    const framing = framingRef.current, { fit } = framing
+    framing.listed = listed
+    if (!fit || !isVisible) return
+    const again = fit.hidden || (listBeside && fit.listed !== listed)
+    fit.hidden = false
+    fit.listed = listed
+    if (again) fit.run(true)
+  }, [listed, listBeside, isVisible])
+
   // 여정선 + 정차지 배지 업데이트 (stops prop 변경 시)
   useEffect(() => {
     if (!mapLoaded) return
@@ -316,19 +330,8 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
     map.getSource('journey-stops-source').setData(buildJourneyStopsGeoJSON(stops))
     map.getSource('journey-active-source').setData(EMPTY_GEOJSON) // 새 인물 선택 시 강조 초기화
 
-    // 장소 응답이 이미 맞췄으면(인물, 장소를 고른 투어) 이 여정의 목록 때문에 지도 폭이 바뀌었을 때만 그 맞춤을 다시 한다.
-    // 폭이 그대로면(세운 폰, 목록이 이미 떠 있던 때) 사용자가 그사이 옮긴 지도를 건드리지 않는다.
-    // 맞춘 것이 없는 투어는 여기서 정차지 전체에 맞춘다 — 고른 장소의 응답이 뒤에 오면 places effect가 그 장소로 옮긴다.
-    const { fit } = framingRef.current
-    if (fit) {
-      const width = map.getContainer().clientWidth
-      if (fit.width !== width) {
-        fit.width = width
-        framingRef.current.stop = null // 앞 여정에서 고른 것 — 지금 고른 것은 뒤의 정차지 effect가 옮긴다
-        map.resize() // 좌표 없는 여정에서 넘어와 숨었던 지도가 나타날 때는 위의 크기 effect가 돌지 않는다
-        fit.run(true)
-      }
-    } else if (!personId) {
+    // 장소 응답이 맞춘 것이 없는 투어는 여기서 정차지 전체에 맞춘다 — 고른 장소의 응답이 뒤에 오면 places effect가 그 장소로 옮긴다.
+    if (!framingRef.current.fit && !personId) {
       const coord = stops.filter((s) => s.lng != null && s.lat != null)
       if (coord.length > 0) {
         const bounds = coord.reduce(
@@ -337,7 +340,6 @@ export default function MapView({ onSelectNode, selectedNode, personId, pmEnable
         )
         const sheet = journeySheetHeight(window.innerWidth, window.innerHeight)
         const padding = sheet ? { top: 70, bottom: sheet + 20, left: 40, right: 40 } : 80
-        framingRef.current.stop = null // 위와 같다
         fitAll(map, framingRef.current, bounds, { padding: clampPadding(map, padding), maxZoom: 10, duration: 600 })
       }
     }
