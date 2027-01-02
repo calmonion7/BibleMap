@@ -1,6 +1,6 @@
 // 이야기(테마 투어): 목록 → 투어마다 첫 장면 → 앞뒤로 넘기기 → 움직이는 장면 → 끝내기 → 연표, 폰, 눕힌 폰의 재생 카드.
 // 사용:  node .claude/skills/verify-biblemap/scripts/story-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
-import { drive, playTour } from "./lib.mjs";
+import { closeLater, drive, playTour } from "./lib.mjs";
 
 /** 재생 카드에 있는 것들이 멈춘 뒤의 자리. 그림은 칸이 아니라 그려진 크기로 잰다 */
 async function cardAt(page) {
@@ -66,7 +66,7 @@ async function lyingPhone({ open, ok, snap }) {
         ok(`${where}: 카드 위로 지도가 50px 이상 남는다`, at.card.top - at.map.top >= 50, `${(at.card.top - at.map.top).toFixed(1)}px`);
         await snap(`4-lying-${width}x${height}-${n}`, page);
       }
-      await page.context().close();
+      closeLater(page);
     }
   };
 
@@ -97,7 +97,7 @@ async function lyingPhone({ open, ok, snap }) {
     const scrolled = await end();
     ok("눕힌 폰의 긴 해설을 글 칸에서 끝까지 밀 수 있고 그때도 단추가 가리지 않는다", scrolled.hidden <= 0 && scrolled.free, JSON.stringify(scrolled));
     await snap("5-lying-long-note", page);
-    await page.context().close();
+    closeLater(page);
 
     // 재생하다가 돌려도 움직이는 장면은 처음부터 다시 나오지 않는다
     page = await lie("david-united-kingdom", [640, 360]);
@@ -113,7 +113,7 @@ async function lyingPhone({ open, ok, snap }) {
       ok(`재생하다가 ${where} 있고, 움직이는 장면은 새로 만들어지지 않는다`, (await same()) && (await page.getByRole("button", { name: "일시정지" }).isVisible()) && (await page.getByText(/^1\/\d+$/).isVisible()));
       await snap(`6-turned-${width}x${height}`, page);
     }
-    await page.context().close();
+    closeLater(page);
 
     // 장면 모듈이 늦게 오거나 오지 않아도 글과 단추는 제자리에 있다
     const module = /\/assets\/davidUnitedKingdom-[^/]+\.js/;
@@ -131,7 +131,7 @@ async function lyingPhone({ open, ok, snap }) {
     await page.locator("[data-sketch-panel]").waitFor();
     const came = await cardAt(page);
     ok("장면을 기다리는 동안과 온 뒤에 글 칸의 자리와 폭이 같다", !waiting.picture && !!came.picture && JSON.stringify(waiting.text) === JSON.stringify(came.text), JSON.stringify({ waiting: waiting.text, came: came.text }));
-    await page.context().close();
+    closeLater(page);
 
     page = await lie("david-united-kingdom", [640, 360], { worker: false });
     await page.route(module, (route) => route.abort());

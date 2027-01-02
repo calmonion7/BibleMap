@@ -1,6 +1,6 @@
 // 인물과 지도: 인물 고르기 → 소개 → 여정(지도) → 장소 → 연표 → 관계 → 의존 → 족보, 느린 연결의 여정, 바탕 그림이 늦거나 오류일 때의 여정, 응답이 오는 순서를 바꾼 전체 보기, 신약 인물의 비유·기적과 겹친 표시, 폰, 눕힌 폰의 투어 재생, 소개·개요를 본 뒤 여는 여정, 장소를 골라 둔 채 떠났다가 돌아오기, 지도에 나오는 모든 장소의 장소 화면.
 // 사용:  node .claude/skills/verify-biblemap/scripts/map-flow.mjs --base http://localhost:4380 --out <캡처 폴더>
-import { drive, inTurn, walkJourney } from "./lib.mjs";
+import { closeLater, drive, inTurn, walkJourney } from "./lib.mjs";
 
 /** 고른 장소의 표시가 보이는 지도 가운데에 멈춰 있는지 본다. sheet 는 지도 아래쪽을 덮은 것의 높이로, 고른 장소는 그 절반만큼 위에 온다 */
 async function stopAtCenter(page, sheet = 0) {
@@ -80,7 +80,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   await snap("6-family");
 
   // 느린 연결: 인물의 장소 응답을 잡아 두었다가, 목록에서 장소를 고른 뒤에 보낸다
-  await page.context().close();
+  closeLater(page);
   page = await open("#/", { worker: false });
   let release;
   const held = new Promise((r) => { release = r; }), places = /\/node\/[^/?]+\/places(\?|$)/;
@@ -98,7 +98,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
 
   // 바탕 그림이 늦음: 타일 응답을 잡아 둔 채로 표시를 눌러 보고, 다른 장소를 고른 뒤에 보낸다
   const tiles = /MapServer\/tile/, noted = (when) => (what, ...rest) => ok(`${when} ${what}`, ...rest);
-  await page.context().close();
+  closeLater(page);
   page = await open("#/", { worker: false });
   let sendTiles, waiting = 0;
   const tilesHeld = new Promise((r) => { sendTiles = r; });
@@ -122,7 +122,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   await snap("7-late-tiles");
 
   // 바탕 그림이 오류: 타일이 모두 503 이다
-  await page.context().close();
+  closeLater(page);
   page = await open("#/", { worker: false });
   await page.route(tiles, (route) => route.fulfill({ status: 503 }));
   await page.getByRole("button", { name: /다윗/ }).first().click();
@@ -130,7 +130,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   await walkJourney(page, noted("바탕 그림이 오류일 때"), "다윗");
   await snap("7-broken-tiles");
 
-  await page.context().close();
+  closeLater(page);
   page = await open("#/person/jesus");
   await page.getByText("예수의 여정", { exact: true }).waitFor();
   await page.getByRole("button", { name: "비유·기적" }).click();
@@ -143,14 +143,14 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   await page.locator('[data-place-view="authored-place-capernaum"]').waitFor();
   ok("비유·기적 안내 창의 「이 장소 보기」를 누르면 그 장소가 열린다", true);
 
-  await page.context().close();
+  closeLater(page);
   page = await open("#/person/paul", { phone: true });
   await page.getByText("바울의 여정", { exact: true }).waitFor();
   ok("폰에서 여정 목록이 지도 아래에 나온다", (await page.locator("canvas.maplibregl-canvas").isVisible()) && (await page.locator("[data-open-place]").count()) > 5);
   await snap("9-phone");
 
   // 폰을 돌리면 여정 목록은 지도 왼쪽(눕힘)과 아래(세움)를 오가고, 재생 중에는 없다. 그동안 지도는 새로 만들어지지 않는다
-  await page.context().close();
+  closeLater(page);
   page = await open("#/tour/gospel-of-jesus", { phone: true });
   const lists = page.getByText(/^사건 \d+개 · 📖/), canvas = page.locator("canvas.maplibregl-canvas");
   await lists.waitFor();
@@ -189,7 +189,7 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   }
   await snap("9-phone-turned");
   ok("폰을 돌리고 재생해도 지도가 새로 만들어지지 않는다", (await canvas.getAttribute("data-first")) === "yes");
-  await page.context().close();
+  closeLater(page);
 
   // 폰은 눕히든 세우든 지도 폭이 좁다. 지도 위의 두 단추가 서로 덮지 않는다
   const buttonsApart = async ([width, height]) => {

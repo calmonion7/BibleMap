@@ -12,11 +12,19 @@ const outside = (route) => (/\.pbf/.test(route.request().url()) ? route.fulfill(
 // 한 브라우저에 지도를 많이 띄우면 컴퓨터가 바쁠 때 화면이 10초 넘게 멈춘다. 그사이 투어가 저절로 넘어가거나 클릭이 시간 초과되어, 앱이 맞아도 확인이 때에 따라 실패한다
 const AT_ONCE = 6, waiting = [], opened = new AsyncLocalStorage();
 let busy = 0;
-/** 여러 화면을 함께 볼 때, 일(함수)을 한 번에 AT_ONCE 개까지만 부른 차례대로 한다. 일이 끝나면 그 일이 연 화면을 닫고 다음 일을 한다. 일 안에서 다시 부르면 서로 기다리다 멈출 수 있으니 부르지 않는다 */
+// 다 본 화면도 바로 닫으면 그 뒤에 늦게 나는 화면 오류와 실패한 요청을 놓친다. 앱이 한 번 거는 타이머는 재생의 머무는 시간을 빼면 길어야 4초(다시 받기)라 그보다 길게 둔다
+const LATE = 5_000, leaving = [];
+/** 다 본 화면을 늦은 오류까지 본 뒤에 닫는다. 기다리지 않고 바로 다음 일을 해도 된다. 남은 것은 drive 가 끝내기 전에 기다린다. 시간은 그 화면의 타이머로 재므로, 바빠서 밀린 화면에서도 먼저 걸린 타이머가 다 돈 뒤에 닫는다. 그래서 시계를 멈춘 화면은 풀고 나서 부른다 */
+export function closeLater(page) {
+  const gone = page.evaluate((ms) => new Promise((done) => { setTimeout(done, ms); }), LATE).then(() => page.context().close());
+  gone.catch(() => {}); // 실패는 drive 가 기다릴 때 알린다
+  leaving.push(gone);
+}
+/** 여러 화면을 함께 볼 때, 일(함수)을 한 번에 AT_ONCE 개까지만 부른 차례대로 한다. 일이 끝나면 그 일이 연 화면을 closeLater 로 닫고 다음 일을 한다. 일 안에서 다시 부르면 서로 기다리다 멈출 수 있으니 부르지 않는다 */
 export async function inTurn(work) {
   if (busy < AT_ONCE) busy++; else await new Promise((go) => waiting.push(go));
   const mine = [], result = await opened.run(mine, work);
-  await Promise.all(mine.map((ctx) => ctx.close()));
+  mine.forEach(closeLater);
   if (waiting.length) waiting.shift()(); else busy--;
   return result;
 }
@@ -32,10 +40,10 @@ export async function drive(name, fallbackBase, work) {
   /** 새 방문자로 연다. 소개 영상은 꺼 둔다(intro: true 면 켠 채로). page.route 로 응답을 붙잡을 화면은 worker: false — 서비스 워커를 거친 요청은 page.route 에 잡히지 않는다. page.route 로 일부러 500 을 내는 주소는 broke 에 적는다. 그 화면의 그 요청만 실패로 세지 않는다 */
   const open = async (hash, { phone = false, intro = false, worker = true, broke = null } = {}) => {
     const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 820 }, isMobile: phone, hasTouch: phone, locale: "ko-KR", serviceWorkers: worker ? "allow" : "block" });
-    opened.getStore()?.push(ctx);
     if (!intro) await ctx.addInitScript(() => location.protocol.startsWith("http") && localStorage.setItem("biblemap-intro", "off"));
     await ctx.route((u) => u.origin !== new URL(BASE).origin && /^https?:$/.test(u.protocol), outside);
     const page = last = await ctx.newPage();
+    opened.getStore()?.push(page);
     page.setDefaultTimeout(45_000);
     page.on("pageerror", (e) => broken.add(`화면 오류: ${e.message.split("\n")[0]}`));
     page.on("response", (r) => { if (r.url().startsWith(BASE) && r.status() >= 400 && !(r.status() === 500 && broke?.test(r.url()))) broken.add(`HTTP ${r.status()} ${new URL(r.url()).pathname}`); });
@@ -44,6 +52,7 @@ export async function drive(name, fallbackBase, work) {
   };
   try {
     await work({ BASE, open, ok, snap });
+    await Promise.all(leaving);
   } catch (e) {
     ok("끝까지 써 본다", false, e.message.split("\n").slice(0, 4).join(" "));
     if (last) await snap("failed").catch(() => {});
