@@ -540,6 +540,46 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     }));
     sameMarks(`${size.join("×")} 다니엘: 장소를 고르고 연표에 가 있는 동안 장소 응답이 와도, 돌아오면`, stayed, back);
   };
+  const lookAtEvent = async (page) => {
+    await leave(page);
+    await page.getByText("베들레헴에서 다윗 기름부음", { exact: true }).filter({ visible: true }).first().click();
+    const sheet = page.locator('[data-node-sheet-open="true"]');
+    await sheet.waitFor();
+    await sheet.getByRole("button", { name: "닫기" }).first().click();
+    await page.locator('[data-node-sheet-open="false"]').waitFor({ state: "attached" });
+  };
+  // 연표의 사건을 눌렀다 닫으면 같은 인물의 장소를 다시 받는다. 이미 맞춰 둔 지도이므로 보던 그대로 둔다. late 면 그 응답이 돌아온 뒤에 온다
+  const looksAtEvent = async (size, late = false) => {
+    const [stayed, back] = await Promise.all([false, true].map(async (away) => {
+      const page = await openInOrder("#/person/david", size);
+      await listed(page);
+      await settled(page);
+      await page.locator("[data-open-place]").nth(3).locator("xpath=../..").click({ position: { x: 5, y: 5 } });
+      await settled(page);
+      for (let i = 0; i < 2; i++) await zoomIn(page);
+      if (away) {
+        const send = late && (await hold(page, places));
+        await lookAtEvent(page);
+        if (!late) await rest(page);
+        await comeBack(page);
+        if (late) { await rest(page); await send(); }
+      }
+      const marks = await settled(page);
+      if (away) await snap(`11-event-${size[0]}${late ? "-late" : ""}`, page);
+      return marks;
+    }));
+    sameMarks(`${size.join("×")} 다윗: 장소를 골라 확대하고 연표의 사건을 눌러 본 뒤 돌아오면${late ? " 장소 응답이 그 뒤에 와도" : ""}`, stayed, back);
+  };
+  // 소개부터 보면 지도를 아직 맞춘 적이 없다. 그사이 사건을 눌러 보았어도 처음 열 때는 맞춘다
+  const eventBeforeMap = async (size) => {
+    const [plain, first] = await Promise.all(["", "/intro"].map(async (view) => {
+      const page = await openInOrder(`#/person/david${view}`, size, { first: places });
+      await page.getByText("다윗의 여정", { exact: true }).waitFor({ state: "attached" });
+      if (view) { await lookAtEvent(page); await rest(page); await comeBack(page); }
+      return settled(page);
+    }));
+    sameMarks(`${size.join("×")} 다윗: 소개와 연표의 사건을 먼저 보고 여정을 열어도`, plain, first);
+  };
   /** 다음에 여는 화면부터 그리기를 붙잡는다. 지도는 그리기 차례가 와야 뜨므로, 목록보다 늦게 뜬다. 목록이 나온 뒤 ms 가 지나면 푸는 함수를 돌려준다 */
   const holdFrames = async (page) => {
     await page.addInitScript(() => {
@@ -610,6 +650,8 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     () => moves.map((m) => whileMoving(...m)),
     () => [fromHiddenMap([1280, 820]), fromHiddenMap([390, 844]), keepsZoom([390, 844]), keepsZoom([640, 360], [360, 640]), keepsZoomOnSwitch([1280, 820]), keepsZoomOnSwitch([390, 844], [844, 390])],
     () => [...[...sizes, [390, 844]].map(whileAway), turnsWhileAway([1280, 820], [1100, 820]), turnsWhileAway([640, 360], [360, 640]), pickedWhileAway([1280, 820])],
+    () => [...sizes, [390, 844]].map((size) => looksAtEvent(size)),
+    () => [looksAtEvent([390, 844], true), eventBeforeMap([390, 844]), eventBeforeMap([1280, 820])],
   ]) {
     await closeAll();
     await Promise.all(batch());
