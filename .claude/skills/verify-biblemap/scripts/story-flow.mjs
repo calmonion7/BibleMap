@@ -35,6 +35,8 @@ async function cardAt(page) {
   }
   return seen;
 }
+/** 지도의 왼쪽 위 끝에서 잰 자리. Playwright 는 누르기를 거듭 시도할 때 단추를 화면 끝에 맞추느라 앱 화면 전체를 밀 수 있다. 누른 뒤의 자리를 다른 때나 다른 화면의 것과 견줄 때는 이것으로 한다 */
+const onMap = ({ map }, { left, top, right, bottom }) => ({ left: left - map.left, top: top - map.top, right: right - map.left, bottom: bottom - map.top });
 
 const seq = (page, n) => page.getByText(new RegExp(`^${n}/\\d+$`)).waitFor();
 /** 투어를 그 화면 크기로 처음부터 연다 */
@@ -104,9 +106,9 @@ async function moduleLost(page, ok, where, came, shot) {
   await lost;
   await page.getByRole("button", { name: "일시정지" }).click();
   await page.getByRole("button", { name: "다음 정차지" }).click(); await seq(page, 2);
-  const alone = await cardAt(page);
+  const alone = await cardAt(page), card = (at) => JSON.stringify(onMap(at, at.card)), text = onMap(alone, alone.text), want = onMap(came, came.text);
   // 글의 길이가 달라 글 칸의 위 끝은 정차지마다 다르다
-  ok(`${where}장면이 오지 않아도 글은 그 자리에 있고 단추를 쓸 수 있다`, !alone.picture && JSON.stringify(alone.card) === JSON.stringify(came.card) && ["left", "right", "bottom"].every((k) => alone.text[k] === came.text[k]), JSON.stringify(alone));
+  ok(`${where}장면이 오지 않아도 글은 그 자리에 있고 단추를 쓸 수 있다`, !alone.picture && card(alone) === card(came) && ["left", "right", "bottom"].every((k) => text[k] === want[k]), JSON.stringify(alone));
   await shot(page);
   await page.getByRole("button", { name: "재생 종료" }).click();
   await page.getByRole("button", { name: "투어 재생" }).waitFor();
@@ -177,7 +179,7 @@ function standing({ open, ok, snap }) {
     for (const [n, kind] of [[1, "움직이는 장면"], [2, "손그림"]]) {
       if (n > 1) { await page.getByRole("button", { name: "다음 정차지" }).click(); await seq(page, n); }
       const at = await cardAt(page), where = `${width}×${height} ${kind}`, tall = at.picture.bottom - at.picture.top, above = at.card.top - at.map.top;
-      tops.push(at.card.top);
+      tops.push(above);
       ok(`${where}: 이 정차지의 그림이 ${kind}이다`, !at.still === (n === 1));
       ok(`${where}: 카드, 그림, 설명, 출처, 제목, 단추가 모두 지도 안에 있다`, cutOff(at).length === 0, `밖이거나 없는 것: ${cutOff(at).join(", ")} ${JSON.stringify(at)}`);
       ok(`${where}: 그림이 설명과 겹치지 않고 글 칸 위에 있다`, at.picture.bottom <= at.parts["그림 설명"].top && at.parts["출처"].bottom <= at.text.top, JSON.stringify(at));
