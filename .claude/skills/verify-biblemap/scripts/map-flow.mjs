@@ -239,6 +239,16 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
   /** 세운 폰에서 여정 목록(화면 높이의 42%)이 지도 아래쪽을 덮은 높이. 눕힌 폰은 목록이 왼쪽이라 0 */
   const coveredAt = ({ width, height }) => (width > height ? 0 : height * 0.42);
 
+  /** 시계를 멈출 수 있게 바꾼다. 다음에 열 때부터 듣는다. 바꾼 시계는 타이머 안에서 난 오류를 console 에만 적거나 runFor 로 던지므로, 진짜 시계처럼 화면 오류로 알리게 감싼다 */
+  const fakeClock = async (page) => {
+    await page.clock.install();
+    await page.addInitScript(() => {
+      for (const name of ["setTimeout", "setInterval", "requestAnimationFrame", "requestIdleCallback"]) {
+        const set = window[name];
+        window[name] = (work, ...rest) => set(typeof work !== "function" ? work : (...args) => { try { work(...args); } catch (e) { reportError(e); } }, ...rest);
+      }
+    });
+  };
   /** 화면의 시계(그리기, 타이머, performance.now)를 모두 멈춘다. 컴퓨터가 아무리 느려도 지도와 재생이 그 자리에 있다. 시계는 지난 때로 갈 수 없어 1분 뒤로 보내 멈추므로, 움직이거나 재생하기 전에 부른다. 푸는 것은 page.clock.resume() */
   const stopClock = async (page) => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
   /** 멈춘 시계를 조금씩 보내, 지도가 움직이는 도중에 세워 둔다 */
@@ -378,13 +388,13 @@ await drive("map-flow", "http://localhost:4380", async ({ BASE, open, ok, snap }
     if (later) await send();
     if (moving) { await listed(page); await page.clock.resume(); }
   };
-  /** stoppable 이면 시계를 멈출 수 있게 연다. 지도는 뜰 때의 시계를 계속 쓰므로 열기 전에 바꿔야 한다. 그 시계에서는 타이머 안의 오류가 화면 오류로 잡히지 않아, 멈출 화면에만 쓴다 */
+  /** stoppable 이면 시계를 멈출 수 있게 연다. 지도는 뜰 때의 시계를 계속 쓰므로 열기 전에 바꿔야 한다 */
   const openInOrder = async (hash, [width, height], { broke = null, stoppable = false, ...order } = {}) => {
     // 앱이 돌지 않는 파일에서 시작한다. 앱 화면에서 시작하면 그 화면의 응답이나 주소 바꾸기가 끼어든다
     const page = await open("favicon.svg", { phone: height < 500 || width < 500, worker: false, broke });
     await page.setViewportSize({ width, height });
     if (broke) await page.route(broke, (route) => route.fulfill({ status: 500 }));
-    if (stoppable || order.moving) await page.clock.install();
+    if (stoppable || order.moving) await fakeClock(page);
     await inOrder(page, () => page.goto(`${BASE}/${hash}`), order);
     return page;
   };
