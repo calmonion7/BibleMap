@@ -116,7 +116,7 @@ BibleMap/
 | `eraBands.js` | `ERA_BANDS`·`eraOf(y)` — task#271에 `TimelineView.jsx`에서 공용 모듈로 승급(`backend/app/curated.py`의 `ERA_ORDER`·`backend/app/routes/stats.py`·`PersonHub.jsx`의 `ERA_ORDER`와 수동 복제, `validate_era_bands_consistency`가 7축으로 검사) |
 | `api.js` | `apiGet(path, {signal})` 공유 클라이언트 |
 | `theme.js` | `TYPE_COLOR`·`TYPE_KO`·`TYPE_ORDER`·`typeColor`/`typeKo`·`VALENCE_COLOR`·`PM_TYPE_COLOR`·`SELECT_HL`·`GENRE_META` |
-| `constants.js` | `MOBILE_BREAKPOINT`(768)·`SHEET_VH`(75)·`JOURNEY_SHEET_VH`(42)·`SHORT_PLAYBACK_VH`(52, 낮은 화면의 재생 카드)·낮은 화면 기준(폭 560px 이상, 높이 500px 이하)과 `SHORT_SCREEN_QUERY` |
+| `constants.js` | `MOBILE_BREAKPOINT`(768)·`SHEET_VH`(75)·`JOURNEY_SHEET_VH`(42)·재생 카드 높이 `SHORT_PLAYBACK_VH`(52, 낮은 화면)·`PHONE_PLAYBACK_VH`(60, 세운 폰)·`DESKTOP_PLAYBACK_VH`(60, 컴퓨터)·`DESKTOP_PLAYBACK_MAX`(480px)·`DESKTOP_PLAYBACK_GAP`(20px)·낮은 화면 기준(폭 560px 이상, 높이 500px 이하)과 `SHORT_SCREEN_QUERY` |
 | `dates.js` | `parseYear(startDate)` 연대 표기 |
 | `scrollMemory.js` | `saveScroll`/`loadScroll` |
 | `index.css` | 테마별 CSS 변수 정본 + keyframe/모션 클래스 |
