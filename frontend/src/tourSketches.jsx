@@ -56,7 +56,7 @@ const GLOBAL_MIN_STEP_MS = 12360 // = 9000 + min(84*40, 5000) — data/tours/*.j
 // 실측 최단 note(84자) 기준 min(stepDuration). backend/scripts/validate_scene_sketch_detail.py의
 // _min_step_ms()가 검사마다 그 파일들을 다시 읽어 이 값과 대조한다(어긋나면 게이트가 빨강이 된다) —
 // 그냥 복사한 매직넘버가 아니라 살아있는 대조군이 있는 상수다(ADR 260820-003946).
-function SceneSvg({ Scene, width, reduce, letterLast, note, color }) {
+function SceneSvg({ Scene, width, height, reduce, letterLast, note, color }) {
   const svgRef = useRef(null)
   const maskId = useId()
   // 그레이스풀 강등 실측(task#306 S4): SVG <image>의 href가 404면 Chromium은 "아무것도 안 그리지"
@@ -104,7 +104,7 @@ function SceneSvg({ Scene, width, reduce, letterLast, note, color }) {
       ref={svgRef}
       viewBox="0 0 120 64"
       width={width}
-      height={typeof width === 'number' ? Math.round(width * 64 / 120) : undefined}
+      height={height ?? (typeof width === 'number' ? Math.round(width * 64 / 120) : undefined)}
       // .symbol-draw가 아니라 .scene-draw(--dur-draw-scene, task#303 S1) — personSymbols/bookSymbols와
       // draw-on 속도를 분리한 장면 전용 토큰(index.css 참조).
       className={reduce ? undefined : 'scene-draw'}
@@ -148,7 +148,8 @@ function TourSketch({ eventId, width = 280, reduce = false }) {
 // tourId는 어느 모듈을 내려받을지 정한다 — 정차지 하나 때문에 9투어를 다 받지 않도록(task#287).
 // note: 그 정차지의 실제 재생 예산(stepDuration) 파생 입력 — SceneSvg가 채색 구간(washSpan)을
 // 계산할 때 전역 보수 상한과 함께 쓴다(task#306 S4, 둘 중 더 작은 쪽이 예산이 된다).
-export function TourSketchPanel({ eventId, tourId, note }) {
+// shortScreen: 카드의 왼쪽 절반 — 폭이 아니라 설명과 출처를 뺀 남은 높이에 그림 전체를 넣는다. style만 바꾼다(TourPlayback.jsx).
+export function TourSketchPanel({ eventId, tourId, note, shortScreen }) {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const [ready, setReady] = useState(reduce)
   const [scenes, setScenes] = useState(null) // null = 로드 중
@@ -204,7 +205,7 @@ export function TourSketchPanel({ eventId, tourId, note }) {
   if (!entry) return null
   const dark = entry.mood === 'dark'
   // 새 SVG 애니(sceneAnim.js)가 있으면 손스케치 대신 그 정적 빌드를 iframe으로 띄운다 — 비율·톤·재생이 격리되고
-  // 없으면 기존 스케치(장면별 폴백). 폰(≤640px)은 애니가 설계된 19:20 상자, 넓은 화면은 2:1. 확대 버튼은 안 둔다.
+  // 없으면 기존 스케치(장면별 폴백). 폰(≤640px)은 애니가 설계된 19:20 상자, 넓은 화면과 낮은 화면은 2:1. 확대 버튼은 안 둔다.
   const anim = SCENE_ANIM[eventId]
   const animAspect = window.matchMedia('(max-width: 640px)').matches ? '19 / 20' : '2 / 1'
   const zoomable = ready && !anim
@@ -214,8 +215,10 @@ export function TourSketchPanel({ eventId, tourId, note }) {
       // 어두운 장면은 강조색(이름표·캡션·포인트)만 금색 → 따뜻한 목탄으로 가라앉힌다.
       background: 'var(--paper)', color: 'var(--paper-ink)',
       ...(dark ? { '--paper-accent': '#5f584c' } : {}),
-      borderBottom: '1px solid color-mix(in srgb, var(--paper-accent) 40%, transparent)',
-      padding: '12px 16px 6px',
+      [shortScreen ? 'borderRight' : 'borderBottom']: '1px solid color-mix(in srgb, var(--paper-accent) 40%, transparent)',
+      ...(shortScreen
+        ? { display: 'flex', flexDirection: 'column', width: '50%', height: '100%', boxSizing: 'border-box', padding: '8px 12px 6px' }
+        : { padding: '12px 16px 6px' }),
     }}>
       {/* draw 시작 전에도 동일 비율 자리 확보 — 카드 높이 점프 방지. 완성 후에는 탭하면 확대(task#303 S2 C안 실측) */}
       <div
@@ -223,13 +226,18 @@ export function TourSketchPanel({ eventId, tourId, note }) {
         aria-label={zoomable ? '그림 확대해서 보기' : undefined}
         onClick={zoomable ? () => setExpanded(true) : undefined}
         onKeyDown={zoomable ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(true) } } : undefined}
-        style={{ position: 'relative', aspectRatio: anim ? animAspect : '120 / 64', width: '100%', cursor: zoomable ? 'zoom-in' : undefined }}
+        style={{
+          position: 'relative', width: '100%', cursor: zoomable ? 'zoom-in' : undefined,
+          ...(shortScreen
+            ? { flex: 1, minHeight: 0, containerType: 'size', display: 'grid', placeItems: 'center' }
+            : { aspectRatio: anim ? animAspect : '120 / 64' }),
+        }}
       >
         {ready && anim && (
           <iframe ref={animFrameRef} title={entry.desc || '장면 애니메이션'} src={sceneAnimSrc(eventId)} loading="eager"
-            style={{ width: '100%', height: '100%', border: 0, display: 'block', borderRadius: 6, background: '#0e1411' }} />
+            style={{ ...(shortScreen ? { width: 'min(100cqw, 200cqh)', height: 'min(100cqh, 50cqw)' } : { width: '100%', height: '100%' }), border: 0, display: 'block', borderRadius: 6, background: '#0e1411' }} />
         )}
-        {ready && !anim && <SceneSvg Scene={entry.Scene} width="100%" reduce={reduce} letterLast={entry.letterLast} note={note} color={entry.color} />}
+        {ready && !anim && <SceneSvg Scene={entry.Scene} width="100%" height={shortScreen ? '100%' : undefined} reduce={reduce} letterLast={entry.letterLast} note={note} color={entry.color} />}
         {zoomable && (
           // 좌하에 둔다 — 우하는 서술형 이름표(배치 레시피의 하단 띠)가 쓰는 자리라 682개 이름표 중
           // 78건이 이 버튼과 겹쳤다. B10(이름표 관통 금지)은 SVG 선분만 재므로 React 오버레이인

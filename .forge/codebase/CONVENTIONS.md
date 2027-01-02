@@ -164,7 +164,7 @@ BibleMap의 코드 스타일·규약 정본. 라우팅/데이터 흐름의 **구
 ### 5.4 기타 상태 관용구
 
 - 전역 상태 라이브러리 없음(Redux/Zustand/Context 미사용). 공유가 필요한 값은 `App.jsx`가 소유하고 props로 내려준다(`verseLang`·`journeyStops`·`isMobile`).
-- 모바일 분기는 `window.matchMedia(MOBILE_QUERY)` 구독 state — 브레이크포인트 값의 단일 출처는 `frontend/src/constants.js`(`MOBILE_BREAKPOINT`·`SHEET_VH`·`JOURNEY_SHEET_VH`; 마지막 값은 App 시트 높이와 MapView 지도 padding이 공유해야 하는 값이라 주석이 이유를 명시).
+- 모바일 분기는 `window.matchMedia(MOBILE_QUERY)` 구독 state — 브레이크포인트 값의 단일 출처는 `frontend/src/constants.js`(`MOBILE_BREAKPOINT`·`SHEET_VH`·`JOURNEY_SHEET_VH`·`SHORT_PLAYBACK_VH`; 뒤의 두 값은 여정 시트나 낮은 화면의 재생 카드 높이를 MapView 지도 padding과 공유해야 하는 값이라 주석이 이유를 명시).
 - 낮은 화면(눕힌 폰) 분기는 폭 기준과 따로다 — 기준값과 미디어 쿼리 `SHORT_SCREEN_QUERY`는 `constants.js`, 판정 함수 `isShortScreen(width, height)`는 `mapGeo.js`에 있다.
 - 목록 스크롤 위치는 React state가 아니라 **모듈 스코프 plain object**로 기억한다(`frontend/src/scrollMemory.js`) — 인앱 "뒤로"가 popstate가 아니라 전진 push라 `history.state`로는 복원되지 않기 때문(ADR-0010). 전역 `Map` 섀도잉 함정 회피를 위해 `Map`이 아닌 plain object.
 - `startDate`는 혼재 형식 문자열이므로 **숫자 강제변환·사전순 정렬 금지** — 라벨 변환은 반드시 `frontend/src/dates.js`의 `parseYear()`를 거친다. 백엔드 대응 구현은 `backend/scripts/load_books.py`의 `_parse_year()`·`backend/app/routes/nodes.py`의 `_year`(세 구현이 같은 규칙을 따라야 한다고 docstring이 명시). **새 소비처는 네 번째로 재선언하지 않고 import로 재사용한다** — `backend/scripts/inject_date_corrections.py`의 `recompute_book_years()`(task#273)는 `from load_books import _parse_year`로 끌어 쓴다(같은 디렉터리라 스크립트 직접 실행에도 해석됨). 복제 대신 재사용 원칙은 ADR `260819-205242`가 명시.

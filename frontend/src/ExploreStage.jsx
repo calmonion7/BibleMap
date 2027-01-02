@@ -202,8 +202,8 @@ export default function ExploreStage({
                 <Play size={14} /> 투어 재생
               </button>
             )}
-            {/* 재생 해설 카드 — 데스크톱: 지도 위 오버레이 / 모바일: 하단 시트 영역 대체.
-                장면 스케치(task#226)는 카드 상단 삽화로 통합돼 카드가 렌더한다. */}
+            {/* 재생 해설 카드 — 데스크톱: 지도 위 오버레이 / 모바일: 하단 시트 영역 대체 / 낮은 화면: 지도 아래쪽에 좌우로 나눈 카드.
+                장면 스케치(task#226)는 카드 상단(낮은 화면은 왼쪽) 삽화로 통합돼 카드가 렌더한다. */}
             {exploreTourId != null && playback.active && (
               <TourPlaybackCard
                 stops={journeyStops}
@@ -215,6 +215,7 @@ export default function ExploreStage({
                 onNext={playback.next}
                 onExit={playback.exit}
                 isMobile={isMobile}
+                shortScreen={shortScreen}
               />
             )}
             {/* 세운 폰 여정 — 하단 세로 리스트(데스크톱과 동일 JourneyList 재사용). 📖는 양피지 모달로 연다. 재생 중엔 해설 카드가 대체. */}
